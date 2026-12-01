@@ -332,7 +332,10 @@ select.s-input {
 .s-dialog__bar {
   position: sticky;
   top: 0;
+  z-index: 1;
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   align-items: center;
   justify-content: space-between;
   padding: 10px 10px 10px 18px;
@@ -594,18 +597,29 @@ select.s-input {
   overflow: hidden;
   background: none;
   font-family: var(--f-read);
-  font-size: 1.0625rem;
+  font-size: 1rem;
   line-height: 1.75;
   caret-color: var(--ink);
 }
 .ed__preview {
   margin-top: 8px;
 }
-.ed__preview-cover {
-  margin: 0 0 32px;
+.ed__doc--wide {
+  max-width: 1120px;
 }
-.ed__preview-cover img {
-  width: 100%;
+.ed__preview .article__head {
+  padding-top: 0;
+}
+.ed__note {
+  font-size: 0.75rem;
+}
+.s-picker__place {
+  margin: 0 12px 0 auto;
+  min-width: min(380px, 50%);
+}
+.s-picker__place .ed__seg-item {
+  min-height: 30px;
+  font-size: 0.6875rem;
 }
 
 .ed__side {

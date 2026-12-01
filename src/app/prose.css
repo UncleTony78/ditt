@@ -28,19 +28,74 @@
 
 .prose {
   font-family: var(--f-read);
-  font-size: 1rem;
-  line-height: 1.75;
-  max-width: var(--measure);
+  font-size: var(--prose-size, 1rem);
+  line-height: 1.7;
   padding-bottom: clamp(40px, 7vw, 80px);
   overflow-wrap: break-word;
-}
-@media (min-width: 761px) {
-  .prose {
-    font-size: 1.0625rem;
-  }
+  font-kerning: normal;
+  font-variant-numeric: oldstyle-nums proportional-nums;
 }
 .prose > * + * {
-  margin-top: 1.15em;
+  margin-top: 1em;
+}
+.prose p {
+  text-wrap: pretty;
+}
+
+/* ── Post display settings (set per post in the studio) ───────── */
+.post--size-s {
+  --prose-size: 0.9375rem;
+}
+.post--size-m {
+  --prose-size: 1rem;
+}
+.post--size-l {
+  --prose-size: 1.125rem;
+}
+.post--align-justify .prose p,
+.post--align-justify .prose li {
+  text-align: justify;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  hyphenate-limit-chars: 7 3 3;
+}
+
+.post__cover {
+  margin: 0 0 32px;
+}
+.post__cover img {
+  width: 100%;
+  height: auto;
+}
+
+/* Cover beside the text: the picture holds still while the text scrolls. */
+.post--side {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: clamp(28px, 4vw, 56px);
+  align-items: start;
+}
+.post--side .post__cover {
+  position: sticky;
+  top: 24px;
+  margin: 24px 0 0;
+}
+.post--side .post__cover img {
+  max-height: calc(100dvh - 48px);
+  object-fit: contain;
+  object-position: top left;
+}
+@media (max-width: 860px) {
+  .post--side {
+    display: block;
+  }
+  .post--side .post__cover {
+    position: static;
+    margin: 0 0 24px;
+  }
+  .post--side .post__cover img {
+    max-height: none;
+  }
 }
 
 .prose h2,
@@ -144,17 +199,49 @@
   padding: 0.1em 0.3em;
 }
 
-.prose figure {
-  margin: 1.8em 0;
+/* Inline images: full column width, or floated beside the text. */
+.prose__fig {
+  margin: 1.6em 0;
 }
-.prose img {
+.prose__fig img {
   width: 100%;
+  height: auto;
 }
-.prose figcaption {
-  margin-top: 8px;
-  font-family: var(--f-type);
-  font-size: 0.8125rem;
-  color: var(--mute);
+.prose__fig--left,
+.prose__fig--right {
+  width: 44%;
+  margin-top: 0.35em;
+  margin-bottom: 0.8em;
+}
+.prose__fig--left {
+  float: left;
+  margin-right: 1.4em;
+}
+.prose__fig--right {
+  float: right;
+  margin-left: 1.4em;
+}
+.prose h2,
+.prose h3,
+.prose h4,
+.prose hr,
+.prose pre,
+.prose__table,
+.prose__fig--full {
+  clear: both;
+}
+.prose::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+@media (max-width: 560px) {
+  .prose__fig--left,
+  .prose__fig--right {
+    float: none;
+    width: 100%;
+    margin: 1.4em 0;
+  }
 }
 
 .prose hr {

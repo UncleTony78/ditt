@@ -273,7 +273,7 @@
 
 /* ── Article: one centred reading column ─────────────────── */
 .article {
-  max-width: var(--column);
+  max-width: 640px;
   margin-inline: auto;
 }
 .article__strip {
@@ -293,11 +293,8 @@
   }
 }
 
-.article__figure {
-  margin: 0 0 32px;
-}
-.article__figure img {
-  width: 100%;
+.article--wide {
+  max-width: 1120px;
 }
 
 .article__pager {

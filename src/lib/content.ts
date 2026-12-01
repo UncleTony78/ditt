@@ -5,8 +5,9 @@ import { createClient } from "@/lib/supabase/server";
 import { SAMPLE_IMAGES, SAMPLE_POSTS } from "@/lib/sample";
 import type { ImageRow, PostWithCover } from "@/lib/types";
 
-const POST_COLUMNS =
-  "id, slug, kind, title, dek, body, cover_image_id, status, published_at, created_at, updated_at, cover:images!posts_cover_image_id_fkey(*)";
+// `*` rather than a column list, so a post still loads if a newer display column
+// hasn't been migrated yet (missing settings fall back to DISPLAY_DEFAULTS).
+const POST_COLUMNS = "*, cover:images!posts_cover_image_id_fkey(*)";
 
 /** Published posts, newest first. Falls back to marked sample content when Supabase isn't connected. */
 export const getPublishedPosts = cache(async (): Promise<PostWithCover[]> => {

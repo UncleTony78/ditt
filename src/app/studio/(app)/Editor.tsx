@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ArticleHead, Prose } from "@/components/Prose";
+import { ArticleView } from "@/components/Prose";
 import { publicImageUrl } from "@/lib/env";
 import { readingMinutes, slugify } from "@/lib/format";
-import type { ImageRow, PostRow } from "@/lib/types";
+import { DISPLAY_DEFAULTS, type ImageRow, type PostRow } from "@/lib/types";
 import { deletePost, savePost, type PostInputT } from "../actions";
 import { block, format, type Edit, type FormatCommand } from "./format";
 import { ImagePicker } from "./ImagePicker";
@@ -45,6 +45,9 @@ function fromPost(post?: PostRow): Draft {
     body: post?.body ?? "",
     cover_image_id: post?.cover_image_id ?? null,
     status: post?.status ?? "draft",
+    layout: post?.layout ?? DISPLAY_DEFAULTS.layout,
+    text_size: post?.text_size ?? DISPLAY_DEFAULTS.text_size,
+    text_align: post?.text_align ?? DISPLAY_DEFAULTS.text_align,
   };
 }
 
@@ -56,6 +59,7 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
   const [slugTouched, setSlugTouched] = useState(Boolean(post?.slug));
   const [tab, setTab] = useState<"write" | "preview">("write");
   const [picker, setPicker] = useState<null | "cover" | "inline">(null);
+  const [placement, setPlacement] = useState<"full" | "left" | "right">("full");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [status, setStatus] = useState<{ kind: "idle" | "ok" | "error"; text: string }>({ kind: "idle", text: "" });
   const [pending, startTransition] = useTransition();
@@ -160,7 +164,7 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
     setPicker(null);
     const el = bodyRef.current;
     const alt = img.alt.replace(/[\[\]]/g, "");
-    const snippet = `![${alt}](${publicImageUrl(img.path)})`;
+    const snippet = `![${alt}](${publicImageUrl(img.path)}${placement === "full" ? "" : ` "${placement}"`})`;
     if (!el) {
       set("body", `${draft.body}\n\n${snippet}\n`);
       return;
@@ -224,7 +228,7 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
       </div>
 
       <div className="ed__grid">
-        <div className="ed__doc">
+        <div className={`ed__doc${tab === "preview" && draft.layout === "side" && cover ? " ed__doc--wide" : ""}`}>
           <textarea
             ref={titleRef}
             className="ed__title"
@@ -326,18 +330,18 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
             />
           ) : (
             <div className="ed__preview">
-              <ArticleHead
+              <ArticleView
                 title={draft.title || "Untitled"}
                 dek={draft.dek}
+                body={draft.body}
+                cover={cover}
+                kind={draft.kind}
+                layout={draft.layout}
+                textSize={draft.text_size}
+                textAlign={draft.text_align}
                 meta={draft.kind === "text" && draft.body.trim() ? <>{readingMinutes(draft.body)} min read</> : null}
               />
-              {cover && (
-                <figure className="ed__preview-cover">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={publicImageUrl(cover.path)} alt={cover.alt} />
-                </figure>
-              )}
-              {draft.body.trim() ? <Prose source={draft.body} /> : <p className="mute type">Nothing written yet.</p>}
+              {!draft.body.trim() && <p className="mute type">Nothing written yet.</p>}
             </div>
           )}
         </div>
@@ -395,6 +399,48 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
             </div>
           )}
 
+          <fieldset className="ed__group">
+            <legend className="s-label type caps">Cover on the post</legend>
+            <Seg
+              name="layout"
+              value={draft.layout}
+              onChange={(v) => set("layout", v)}
+              options={[
+                ["top", "Above"],
+                ["side", "Beside"],
+                ...(draft.kind === "text" ? ([["none", "Hidden"]] as const) : []),
+              ]}
+            />
+            {!cover && <span className="ed__note type mute">Add a cover image to use this.</span>}
+          </fieldset>
+
+          <fieldset className="ed__group">
+            <legend className="s-label type caps">Text size</legend>
+            <Seg
+              name="text_size"
+              value={draft.text_size}
+              onChange={(v) => set("text_size", v)}
+              options={[
+                ["s", "Small"],
+                ["m", "Medium"],
+                ["l", "Large"],
+              ]}
+            />
+          </fieldset>
+
+          <fieldset className="ed__group">
+            <legend className="s-label type caps">Alignment</legend>
+            <Seg
+              name="text_align"
+              value={draft.text_align}
+              onChange={(v) => set("text_align", v)}
+              options={[
+                ["justify", "Justified"],
+                ["left", "Left"],
+              ]}
+            />
+          </fieldset>
+
           <div className="ed__group type mute">
             <span>{draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0} words</span>
             <span>Ctrl/⌘ + S saves</span>
@@ -414,6 +460,8 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
         open={picker !== null}
         images={images}
         title={picker === "inline" ? "Insert an image" : "Choose an image"}
+        placement={picker === "inline" ? placement : undefined}
+        onPlacement={setPlacement}
         onClose={() => setPicker(null)}
         onPick={(img) => {
           if (picker === "inline") insertImage(img);
@@ -475,5 +523,28 @@ export function ConfirmDialog({
         </div>
       </div>
     </dialog>
+  );
+}
+
+function Seg<T extends string>({
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  name: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="ed__seg type" style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}>
+      {options.map(([v, label]) => (
+        <label key={v} className="ed__seg-item caps">
+          <input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </div>
   );
 }

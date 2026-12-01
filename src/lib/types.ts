@@ -20,9 +20,19 @@ export type PostRow = {
   body: string;
   cover_image_id: string | null;
   status: "draft" | "published";
+  layout: PostLayout;
+  text_size: TextSize;
+  text_align: TextAlign;
   published_at: string | null;
   created_at: string;
   updated_at: string;
 };
 
-export type PostWithCover = PostRow & { cover: ImageRow | null };
+/** How the cover sits: above the text, beside it, or hidden on the post page. */
+export type PostLayout = "top" | "side" | "none";
+export type TextSize = "s" | "m" | "l";
+export type TextAlign = "left" | "justify";
+
+export const DISPLAY_DEFAULTS = { layout: "top", text_size: "m", text_align: "justify" } as const;
+
+export type PostWithCover =PostRow & { cover: ImageRow | null };

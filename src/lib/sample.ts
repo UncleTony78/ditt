@@ -1,4 +1,4 @@
-import type { ImageRow, PostWithCover } from "@/lib/types";
+import { DISPLAY_DEFAULTS, type ImageRow, type PostWithCover } from "@/lib/types";
 
 /**
  * SAMPLE CONTENT — shown only while Supabase is not connected (no env keys).
@@ -10,6 +10,7 @@ const base = {
   cover_image_id: null,
   cover: null,
   status: "published" as const,
+  ...DISPLAY_DEFAULTS,
 };
 
 function post(

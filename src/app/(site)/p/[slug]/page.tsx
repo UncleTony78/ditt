@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArticleHead, Prose } from "@/components/Prose";
+import { ArticleView } from "@/components/Prose";
 import { getPublishedPost, getPublishedPosts } from "@/lib/content";
 import { publicImageUrl } from "@/lib/env";
 import { pad, readingMinutes, shortDate } from "@/lib/format";
@@ -31,7 +31,7 @@ export default async function PostPage({ params }: Props) {
   const older = idx >= 0 && idx < all.length - 1 ? all[idx + 1] : null;
 
   return (
-    <article className={`article article--${post.kind}`}>
+    <article className={`article article--${post.kind}${post.layout === "side" && post.cover ? " article--wide" : ""}`}>
       <div className="article__strip type">
         <Link href="/" className="back mute">
           ← Index
@@ -39,9 +39,15 @@ export default async function PostPage({ params }: Props) {
         {no && <span className="mute">No. {pad(no)}</span>}
       </div>
 
-      <ArticleHead
+      <ArticleView
         title={post.title}
         dek={post.dek}
+        body={post.body}
+        cover={post.cover}
+        kind={post.kind}
+        layout={post.layout}
+        textSize={post.text_size}
+        textAlign={post.text_align}
         meta={
           <>
             <time dateTime={post.published_at ?? undefined}>{post.published_at ? shortDate(post.published_at) : ""}</time>
@@ -49,20 +55,6 @@ export default async function PostPage({ params }: Props) {
           </>
         }
       />
-
-      {post.cover && (
-        <figure className="article__figure">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={publicImageUrl(post.cover.path)}
-            alt={post.cover.alt}
-            width={post.cover.width ?? undefined}
-            height={post.cover.height ?? undefined}
-          />
-        </figure>
-      )}
-
-      {post.body && <Prose source={post.body} />}
 
       <nav className="article__pager type" aria-label="More entries">
         {older ? (
