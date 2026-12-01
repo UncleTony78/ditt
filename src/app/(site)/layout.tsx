@@ -2,7 +2,10 @@ import Link from "next/link";
 import { Nav } from "@/components/Nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { isConfigured } from "@/lib/env";
+import { SOCIALS } from "@/lib/site";
 import "./site.css";
+
+const socials = SOCIALS.filter((s) => /^https:\/\//.test(s.url));
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -29,9 +32,25 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
         {children}
       </main>
 
-      <footer className="colophon page type mute">
-        <span>DITT</span>
-        <span>© {new Date().getFullYear()} anthony.</span>
+      <footer className="colophon page type">
+        <span className="mute">DITT</span>
+        {socials.length > 0 ? (
+          <ul className="socials" aria-label="Elsewhere">
+            {socials.map((s) => (
+              <li key={s.label}>
+                <a href={s.url} target="_blank" rel="noopener noreferrer me">
+                  <span>{s.label}</span>
+                  <span aria-hidden="true" className="mute">
+                    ↗
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span />
+        )}
+        <span className="colophon__end mute">© {new Date().getFullYear()} anthony.</span>
       </footer>
     </>
   );
