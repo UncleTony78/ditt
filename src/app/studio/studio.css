@@ -897,3 +897,141 @@ select.s-input {
     position: static;
   }
 }
+
+/* ── Editor: writing area mirrors the post's text settings ───── */
+.ed__body--size-s {
+  font-size: 0.9375rem;
+}
+.ed__body--size-m {
+  font-size: 1rem;
+}
+.ed__body--size-l {
+  font-size: 1.125rem;
+}
+.ed__body--space-tight {
+  line-height: 1.6;
+}
+.ed__body--space-normal {
+  line-height: 1.75;
+}
+.ed__body--space-airy {
+  line-height: 1.9;
+}
+.ed__body--align-justify {
+  text-align: justify;
+}
+
+/* Preview links stay put: the editor holds unsaved work. */
+.ed__preview .more a,
+.ed__preview .post__strip a {
+  pointer-events: none;
+}
+
+/* ── Layout picker ──────────────────────────────────────────── */
+.ed__layouts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  clear: both;
+}
+.ed__layout {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: var(--rule-faint);
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+.ed__layout input {
+  position: absolute;
+  opacity: 0;
+}
+.ed__layout:has(input:checked) {
+  border: 1px solid var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.ed__layout:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ed__layout:hover {
+    border-color: var(--ink);
+  }
+}
+.ed__layout-name {
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* The thumbnail drawing */
+.lt {
+  display: grid;
+  gap: 3px;
+  height: 64px;
+  padding: 5px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.lt__body {
+  display: flex;
+  gap: 4px;
+  min-height: 0;
+}
+.lt__main {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+}
+.lt__aside {
+  width: 22%;
+  background: repeating-linear-gradient(to bottom, var(--mute) 0 2px, transparent 2px 6px);
+  opacity: 0.6;
+}
+.lt__title {
+  height: 4px;
+  width: 70%;
+  background: var(--ink);
+}
+.lt__img {
+  display: block;
+  height: 18px;
+  background: var(--ink);
+  opacity: 0.85;
+}
+.lt__img--wide {
+  height: 16px;
+}
+.lt--wide .lt__body {
+  padding-inline: 14%;
+}
+.lt--wide .lt__body:has(.lt__aside) {
+  padding-inline: 4%;
+}
+.lt__lines {
+  display: grid;
+  gap: 3px;
+}
+.lt__lines i {
+  display: block;
+  height: 2px;
+  background: var(--mute);
+}
+.lt__lines i:last-child {
+  width: 60%;
+}
+.lt__split {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 4px;
+}
+.lt__split .lt__img {
+  height: 44px;
+}
+.lt--none .lt__lines {
+  gap: 4px;
+}

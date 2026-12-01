@@ -272,31 +272,6 @@
 }
 
 /* ── Article: one centred reading column ─────────────────── */
-.article {
-  max-width: 640px;
-  margin-inline: auto;
-}
-.article__strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  padding: clamp(28px, 5vw, 56px) 0 0;
-  font-size: var(--step--1);
-}
-.back {
-  text-decoration: none;
-  margin-right: auto;
-}
-@media (hover: hover) and (pointer: fine) {
-  .back:hover {
-    text-decoration: underline;
-  }
-}
-
-.article--wide {
-  max-width: 1120px;
-}
-
 .article__pager {
   display: grid;
   grid-template-columns: 1fr 1fr;

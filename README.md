@@ -30,7 +30,7 @@ Fill in `.env.local`:
 
 ### 2. Database
 
-In Supabase → **SQL Editor**, paste and run [`supabase/migrations/0001_ditt.sql`](supabase/migrations/0001_ditt.sql), then [`0002_post_display.sql`](supabase/migrations/0002_post_display.sql). It creates the tables, row-level security, and the `media` storage bucket.
+In Supabase → **SQL Editor**, paste and run [`supabase/migrations/0001_ditt.sql`](supabase/migrations/0001_ditt.sql), then [`0002_post_display.sql`](supabase/migrations/0002_post_display.sql) and [`0003_layouts_sidebar.sql`](supabase/migrations/0003_layouts_sidebar.sql). It creates the tables, row-level security, and the `media` storage bucket.
 
 ### 3. Your account (the only writer)
 
@@ -84,7 +84,7 @@ Recommended in the Supabase dashboard: enable **MFA** for your account, turn on 
 - The toolbar formats for you: heading, subheading, bold, italic, strikethrough, link, quote, bulleted / numbered / check lists, code, section break, image. Shortcuts: Ctrl/⌘+B, I, K, Shift+X. It's Markdown underneath.
 - **Preview** shows the post exactly as it will look on the site.
 - Press Enter once for a new paragraph.
-- Per post, in the sidebar: **Cover on the post** (Above / Beside the text / Hidden), **Text size** (Small / Medium / Large) and **Alignment** (Justified / Left).
+- Per post, in the sidebar: **Layout** (Classic, Wide cover, Split, Text only), **Other posts** (a list of your other posts to the Left, Right, or Off), **Spacing** (Tight / Normal / Airy), **Text size** (Small / Medium / Large) and **Alignment** (Justified / Left). The writing area follows your size, spacing and alignment as you type.
 - When inserting an image into the text, choose **Left of text**, **Full width** or **Right of text**.
 - **Text** posts can have an optional cover image. **Image** posts need an image before they can be published.
 - Drafts are never visible on the public site. **Unpublish** takes a post down without deleting it.

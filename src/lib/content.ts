@@ -48,3 +48,13 @@ export async function getGalleryImages(): Promise<ImageRow[]> {
   if (error) throw new Error("Couldn't load images.");
   return (data ?? []) as ImageRow[];
 }
+
+/** Published posts as sidebar links, for the studio preview. */
+export function publishedLinks(supabase: Awaited<ReturnType<typeof createClient>>) {
+  return supabase
+    .from("posts")
+    .select("id, slug, title, kind, published_at")
+    .eq("status", "published")
+    .order("published_at", { ascending: false })
+    .limit(20);
+}

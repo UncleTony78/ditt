@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ArticleView } from "@/components/Prose";
+import { ArticleView, MorePosts } from "@/components/Prose";
 import { publicImageUrl } from "@/lib/env";
 import { readingMinutes, slugify } from "@/lib/format";
-import { DISPLAY_DEFAULTS, type ImageRow, type PostRow } from "@/lib/types";
+import { sidebarPosts } from "@/lib/links";
+import { DISPLAY_DEFAULTS, type ImageRow, type PostLayout, type PostLink, type PostRow, type Sidebar } from "@/lib/types";
 import { deletePost, savePost, type PostInputT } from "../actions";
 import { block, format, type Edit, type FormatCommand } from "./format";
 import { ImagePicker } from "./ImagePicker";
@@ -48,10 +49,12 @@ function fromPost(post?: PostRow): Draft {
     layout: post?.layout ?? DISPLAY_DEFAULTS.layout,
     text_size: post?.text_size ?? DISPLAY_DEFAULTS.text_size,
     text_align: post?.text_align ?? DISPLAY_DEFAULTS.text_align,
+    sidebar: post?.sidebar ?? DISPLAY_DEFAULTS.sidebar,
+    spacing: post?.spacing ?? DISPLAY_DEFAULTS.spacing,
   };
 }
 
-export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] }) {
+export function Editor({ post, images, posts = [] }: { post?: PostRow; images: ImageRow[]; posts?: PostLink[] }) {
   const router = useRouter();
   const [id, setId] = useState(post?.id);
   const [draft, setDraft] = useState<Draft>(() => fromPost(post));
@@ -187,6 +190,20 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
     });
   }
 
+  // The sidebar in Preview shows this post among the real published ones.
+  const previewLinks = useMemo(() => {
+    const self: PostLink = {
+      id: id ?? "draft",
+      slug: effectiveSlug || "draft",
+      title: draft.title || "Untitled",
+      kind: draft.kind,
+      published_at: saved.status === "published" ? (post?.published_at ?? null) : null,
+    };
+    const rest = posts.filter((p) => p.id !== id);
+    const merged = saved.status === "published" && post?.published_at ? [...rest, self].sort(byNewest) : [self, ...rest];
+    return sidebarPosts(merged, self.id);
+  }, [posts, id, draft.title, draft.kind, effectiveSlug, saved.status, post?.published_at]);
+
   const isPublished = saved.status === "published";
   const canSave = draft.title.trim().length > 0 && !pending;
 
@@ -228,7 +245,7 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
       </div>
 
       <div className="ed__grid">
-        <div className={`ed__doc${tab === "preview" && draft.layout === "side" && cover ? " ed__doc--wide" : ""}`}>
+        <div className={`ed__doc${tab === "preview" ? " ed__doc--wide" : ""}`}>
           <textarea
             ref={titleRef}
             className="ed__title"
@@ -321,7 +338,7 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
           {tab === "write" ? (
             <textarea
               ref={bodyRef}
-              className="ed__body"
+              className={`ed__body ed__body--size-${draft.text_size} ed__body--space-${draft.spacing} ed__body--align-${draft.text_align}`}
               placeholder={draft.kind === "image" ? "Say something about the image (optional)" : "Start writing"}
               value={draft.body}
               aria-label="Body"
@@ -339,6 +356,9 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
                 layout={draft.layout}
                 textSize={draft.text_size}
                 textAlign={draft.text_align}
+                sidebar={draft.sidebar}
+                spacing={draft.spacing}
+                aside={<MorePosts posts={previewLinks} currentId={id ?? "draft"} />}
                 meta={draft.kind === "text" && draft.body.trim() ? <>{readingMinutes(draft.body)} min read</> : null}
               />
               {!draft.body.trim() && <p className="mute type">Nothing written yet.</p>}
@@ -400,18 +420,50 @@ export function Editor({ post, images }: { post?: PostRow; images: ImageRow[] })
           )}
 
           <fieldset className="ed__group">
-            <legend className="s-label type caps">Cover on the post</legend>
+            <legend className="s-label type caps">Layout</legend>
+            <div className="ed__layouts">
+              {LAYOUTS.filter((l) => !(draft.kind === "image" && l.id === "none")).map((l) => (
+                <label key={l.id} className="ed__layout">
+                  <input type="radio" name="layout" value={l.id} checked={draft.layout === l.id} onChange={() => set("layout", l.id)} />
+                  <LayoutThumb layout={l.id} sidebar={draft.sidebar} />
+                  <span className="ed__layout-name type">{l.label}</span>
+                </label>
+              ))}
+            </div>
+            {!cover && draft.layout !== "none" && (
+              <span className="ed__note type mute">No cover image yet, so this shows as text only. Add one under Cover image.</span>
+            )}
+          </fieldset>
+
+          <fieldset className="ed__group">
+            <legend className="s-label type caps">Other posts</legend>
             <Seg
-              name="layout"
-              value={draft.layout}
-              onChange={(v) => set("layout", v)}
+              name="sidebar"
+              value={draft.sidebar}
+              onChange={(v) => set("sidebar", v)}
               options={[
-                ["top", "Above"],
-                ["side", "Beside"],
-                ...(draft.kind === "text" ? ([["none", "Hidden"]] as const) : []),
+                ["left", "Left"],
+                ["none", "Off"],
+                ["right", "Right"],
               ]}
             />
-            {!cover && <span className="ed__note type mute">Add a cover image to use this.</span>}
+            {draft.layout === "side" && draft.sidebar !== "none" && cover && (
+              <span className="ed__note type mute">With Split, the list sits below the post.</span>
+            )}
+          </fieldset>
+
+          <fieldset className="ed__group">
+            <legend className="s-label type caps">Spacing</legend>
+            <Seg
+              name="spacing"
+              value={draft.spacing}
+              onChange={(v) => set("spacing", v)}
+              options={[
+                ["tight", "Tight"],
+                ["normal", "Normal"],
+                ["airy", "Airy"],
+              ]}
+            />
           </fieldset>
 
           <fieldset className="ed__group">
@@ -546,5 +598,52 @@ function Seg<T extends string>({
         </label>
       ))}
     </div>
+  );
+}
+
+function byNewest(a: PostLink, b: PostLink) {
+  return (b.published_at ?? "").localeCompare(a.published_at ?? "");
+}
+
+const LAYOUTS: { id: PostLayout; label: string }[] = [
+  { id: "top", label: "Classic" },
+  { id: "wide", label: "Wide cover" },
+  { id: "side", label: "Split" },
+  { id: "none", label: "Text only" },
+];
+
+/** A tiny drawing of the layout, including where the sidebar would sit. */
+function LayoutThumb({ layout, sidebar }: { layout: PostLayout; sidebar: Sidebar }) {
+  const aside = layout !== "side" && sidebar !== "none" ? sidebar : "none";
+  const lines = (
+    <span className="lt__lines">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+  return (
+    <span className={`lt lt--${layout}`} aria-hidden="true">
+      {layout === "wide" && <span className="lt__img lt__img--wide" />}
+      <span className="lt__body">
+        {aside === "left" && <span className="lt__aside" />}
+        <span className="lt__main">
+          {layout === "side" ? (
+            <span className="lt__split">
+              <span className="lt__img" />
+              {lines}
+            </span>
+          ) : (
+            <>
+              <span className="lt__title" />
+              {layout === "top" && <span className="lt__img" />}
+              {lines}
+            </>
+          )}
+        </span>
+        {aside === "right" && <span className="lt__aside" />}
+      </span>
+    </span>
   );
 }

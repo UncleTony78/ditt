@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArticleView } from "@/components/Prose";
+import { ArticleView, MorePosts } from "@/components/Prose";
+import { sidebarPosts } from "@/lib/links";
 import { getPublishedPost, getPublishedPosts } from "@/lib/content";
 import { publicImageUrl } from "@/lib/env";
 import { pad, readingMinutes, shortDate } from "@/lib/format";
@@ -31,14 +32,7 @@ export default async function PostPage({ params }: Props) {
   const older = idx >= 0 && idx < all.length - 1 ? all[idx + 1] : null;
 
   return (
-    <article className={`article article--${post.kind}${post.layout === "side" && post.cover ? " article--wide" : ""}`}>
-      <div className="article__strip type">
-        <Link href="/" className="back mute">
-          ← Index
-        </Link>
-        {no && <span className="mute">No. {pad(no)}</span>}
-      </div>
-
+    <article className="article">
       <ArticleView
         title={post.title}
         dek={post.dek}
@@ -48,32 +42,44 @@ export default async function PostPage({ params }: Props) {
         layout={post.layout}
         textSize={post.text_size}
         textAlign={post.text_align}
+        sidebar={post.sidebar}
+        spacing={post.spacing}
+        strip={
+          <>
+            <Link href="/" className="back mute">
+              ← Index
+            </Link>
+            {no && <span className="mute">No. {pad(no)}</span>}
+          </>
+        }
         meta={
           <>
             <time dateTime={post.published_at ?? undefined}>{post.published_at ? shortDate(post.published_at) : ""}</time>
             {post.kind === "text" && post.body.trim() && <span> · {readingMinutes(post.body)} min read</span>}
           </>
         }
+        aside={<MorePosts posts={sidebarPosts(all, post.id)} currentId={post.id} />}
+        footer={
+          <nav className="article__pager type" aria-label="Previous and next">
+            {older ? (
+              <Link href={`/p/${older.slug}`} className="pager__link">
+                <span className="caps mute">Previous</span>
+                <span className="pager__title">{older.title}</span>
+              </Link>
+            ) : (
+              <span />
+            )}
+            {newer ? (
+              <Link href={`/p/${newer.slug}`} className="pager__link pager__link--next">
+                <span className="caps mute">Next</span>
+                <span className="pager__title">{newer.title}</span>
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        }
       />
-
-      <nav className="article__pager type" aria-label="More entries">
-        {older ? (
-          <Link href={`/p/${older.slug}`} className="pager__link">
-            <span className="caps mute">Previous</span>
-            <span className="pager__title">{older.title}</span>
-          </Link>
-        ) : (
-          <span />
-        )}
-        {newer ? (
-          <Link href={`/p/${newer.slug}`} className="pager__link pager__link--next">
-            <span className="caps mute">Next</span>
-            <span className="pager__title">{newer.title}</span>
-          </Link>
-        ) : (
-          <span />
-        )}
-      </nav>
     </article>
   );
 }

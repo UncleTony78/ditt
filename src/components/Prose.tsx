@@ -1,9 +1,20 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { publicImageUrl } from "@/lib/env";
 import { normalizeParagraphs } from "@/lib/paragraphs";
-import { DISPLAY_DEFAULTS, type ImageRow, type PostLayout, type TextAlign, type TextSize } from "@/lib/types";
+import { shortDate } from "@/lib/format";
+import {
+  DISPLAY_DEFAULTS,
+  type ImageRow,
+  type PostLayout,
+  type PostLink,
+  type Sidebar,
+  type Spacing,
+  type TextAlign,
+  type TextSize,
+} from "@/lib/types";
 
 /** Inline image placement, set through the Markdown image title: ![alt](url "left"). */
 const PLACEMENTS = new Set(["left", "right", "full"]);
@@ -70,6 +81,10 @@ export function ArticleHead({ title, dek, meta }: { title: string; dek?: string 
 /**
  * The whole post as readers see it. The public page and the studio preview both
  * render this, so what you set in the editor is exactly what appears on the site.
+ *
+ * Layouts: top (cover above), wide (wide cover above a narrow column),
+ * side (cover beside the text), none (text only). The sidebar of other posts sits
+ * left or right of the text; with the side layout it moves below, to keep the text wide enough.
  */
 export function ArticleView({
   title,
@@ -78,9 +93,14 @@ export function ArticleView({
   body,
   cover,
   kind,
+  strip,
+  footer,
+  aside,
   layout = DISPLAY_DEFAULTS.layout,
   textSize = DISPLAY_DEFAULTS.text_size,
   textAlign = DISPLAY_DEFAULTS.text_align,
+  sidebar = DISPLAY_DEFAULTS.sidebar,
+  spacing = DISPLAY_DEFAULTS.spacing,
 }: {
   title: string;
   dek?: string | null;
@@ -88,40 +108,96 @@ export function ArticleView({
   body: string;
   cover: ImageRow | null;
   kind: "text" | "image";
+  /** Small line above the title (back link, number). */
+  strip?: ReactNode;
+  /** Below the text (previous / next). */
+  footer?: ReactNode;
+  /** The sidebar's content; shown only when `sidebar` isn't "none". */
+  aside?: ReactNode;
   layout?: PostLayout;
   textSize?: TextSize;
   textAlign?: TextAlign;
+  sidebar?: Sidebar;
+  spacing?: Spacing;
 }) {
+  // No cover means there's nothing to place, so every layout reads as text only.
   // An image post is its image, so it never hides it.
-  const effective: PostLayout = kind === "image" && layout === "none" ? "top" : layout;
-  const showCover = cover && effective !== "none";
-  const side = showCover && effective === "side";
-  const classes = `post post--${side ? "side" : "stack"} post--size-${textSize} post--align-${textAlign}`;
+  let effective: PostLayout = layout;
+  if (!cover) effective = "none";
+  else if (kind === "image" && layout === "none") effective = "top";
+  const withAside = sidebar !== "none" && aside ? sidebar : "none";
 
-  const figure = showCover ? (
-    <figure className="post__cover">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={publicImageUrl(cover.path)} alt={cover.alt} width={cover.width ?? undefined} height={cover.height ?? undefined} />
-    </figure>
-  ) : null;
+  const classes = [
+    "post",
+    `post--${effective}`,
+    `post--aside-${withAside}`,
+    `post--size-${textSize}`,
+    `post--align-${textAlign}`,
+    `post--space-${spacing}`,
+  ].join(" ");
+
+  const figure =
+    cover && effective !== "none" ? (
+      <figure className="post__cover">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={publicImageUrl(cover.path)} alt={cover.alt} width={cover.width ?? undefined} height={cover.height ?? undefined} />
+      </figure>
+    ) : null;
+  const head = <ArticleHead title={title} dek={dek} meta={meta} />;
   const text = body.trim() ? <Prose source={body} /> : null;
 
-  if (side) {
-    return (
-      <div className={classes}>
-        {figure}
-        <div className="post__main">
-          <ArticleHead title={title} dek={dek} meta={meta} />
-          {text}
-        </div>
-      </div>
-    );
-  }
   return (
     <div className={classes}>
-      <ArticleHead title={title} dek={dek} meta={meta} />
-      {figure}
-      {text}
+      {strip && <div className="post__strip type">{strip}</div>}
+      {effective === "wide" && figure}
+      <div className="post__body">
+        <div className="post__main">
+          {effective === "side" ? (
+            <div className="post__split">
+              {figure}
+              <div>
+                {head}
+                {text}
+              </div>
+            </div>
+          ) : (
+            <>
+              {head}
+              {effective === "top" && figure}
+              {text}
+            </>
+          )}
+          {footer}
+        </div>
+        {withAside !== "none" && <aside className="post__aside">{aside}</aside>}
+      </div>
     </div>
+  );
+}
+
+/** The sidebar: the newest posts, with this one marked, and ways back to everything else. */
+export function MorePosts({ posts, currentId }: { posts: PostLink[]; currentId?: string }) {
+  if (posts.length === 0) return null;
+  return (
+    <nav className="more type" aria-label="More posts">
+      <p className="more__label caps mute">More writing</p>
+      <ol className="more__list">
+        {posts.map((p) => (
+          <li key={p.id}>
+            <Link href={`/p/${p.slug}`} className="more__link" aria-current={p.id === currentId ? "page" : undefined}>
+              <span className="more__title">{p.title}</span>
+              <span className="more__meta mute">
+                {shortDate(p.published_at)}
+                {p.kind === "image" ? " · Image" : ""}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+      <p className="more__all">
+        <Link href="/">All writing →</Link>
+        <Link href="/images">Images →</Link>
+      </p>
+    </nav>
   );
 }

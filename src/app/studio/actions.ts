@@ -57,7 +57,9 @@ const PostInput = z.object({
   body: z.string().max(200_000),
   cover_image_id: z.string().uuid().nullable(),
   status: z.enum(["draft", "published"]),
-  layout: z.enum(["top", "side", "none"]),
+  layout: z.enum(["top", "wide", "side", "none"]),
+  sidebar: z.enum(["none", "left", "right"]),
+  spacing: z.enum(["tight", "normal", "airy"]),
   text_size: z.enum(["s", "m", "l"]),
   text_align: z.enum(["left", "justify"]),
 });
@@ -84,8 +86,11 @@ export async function savePost(input: PostInputT): Promise<ActionResult> {
     if (error.code === "23505") {
       return { ok: false, error: `The slug "${row.slug}" is already used by another post. Change it and save again.` };
     }
-    if (error.code === "PGRST204" || error.code === "42703") {
-      return { ok: false, error: "The database needs an update. Run supabase/migrations/0002_post_display.sql in the SQL Editor, then save again." };
+    if (error.code === "PGRST204" || error.code === "42703" || error.code === "23514") {
+      return {
+        ok: false,
+        error: "The database needs an update. Run the newest files in supabase/migrations (0002, then 0003) in the SQL Editor, then save again.",
+      };
     }
     return { ok: false, error: "Couldn't save. Check your connection and try again." };
   }
