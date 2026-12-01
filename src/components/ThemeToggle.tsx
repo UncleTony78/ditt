@@ -26,9 +26,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   function flip() {
     const next: Theme = read() === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem("ditt-theme", next);
-    } catch {}
+    // A year-long cookie the server reads to render the right theme on the next visit.
+    document.cookie = `ditt-theme=${next}; path=/; max-age=31536000; samesite=lax`;
     window.dispatchEvent(new Event(EVENT));
   }
 

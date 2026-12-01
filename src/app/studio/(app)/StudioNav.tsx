@@ -7,6 +7,7 @@ export function StudioNav() {
   const items = [
     { href: "/studio", label: "Posts", active: path === "/studio" || path.startsWith("/studio/posts") },
     { href: "/studio/images", label: "Images", active: path.startsWith("/studio/images") },
+    { href: "/studio/musings", label: "Musings", active: path.startsWith("/studio/musings") },
   ];
   return (
     <nav className="s-nav type" aria-label="Studio">

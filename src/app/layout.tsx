@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { Courier_Prime, Libre_Franklin, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import "./prose.css";
@@ -19,15 +20,15 @@ export const viewport: Viewport = {
   ],
 };
 
-// Applies the saved theme before first paint so there's no flash.
-const themeScript = `try{var t=localStorage.getItem("ditt-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}`;
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+/**
+ * The reader's theme choice lives in a cookie, so the server renders the right
+ * colours straight away: no script, no flash. Without a choice, the system setting wins.
+ */
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const saved = (await cookies()).get("ditt-theme")?.value;
+  const theme = saved === "dark" || saved === "light" ? saved : undefined;
   return (
-    <html lang="en" className={`${head.variable} ${read.variable} ${type.variable}`} suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
+    <html lang="en" data-theme={theme} className={`${head.variable} ${read.variable} ${type.variable}`} suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

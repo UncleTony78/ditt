@@ -81,8 +81,12 @@ export function Editor({ post, images, posts = [] }: { post?: PostRow; images: I
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   };
-  useEffect(() => autosize(titleRef.current), [draft.title]);
-  useEffect(() => autosize(bodyRef.current), [draft.body, tab]);
+  useEffect(() => {
+    autosize(titleRef.current);
+  }, [draft.title]);
+  useEffect(() => {
+    autosize(bodyRef.current);
+  }, [draft.body, tab]);
 
   const save = useCallback(
     (nextStatus?: Draft["status"]) => {
