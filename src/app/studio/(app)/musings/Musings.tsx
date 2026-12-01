@@ -2,55 +2,133 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Prose } from "@/components/Prose";
-import { AI_ACTIONS, type AiAction, type MapNode, type Note, type NoteCategory } from "@/lib/musings";
+import { publicImageUrl } from "@/lib/env";
+import { AI_ACTIONS, pageHref, type AiAction, type MapNode, type Note } from "@/lib/musings";
+import type { ImageRow } from "@/lib/types";
 import { ConfirmDialog } from "../Editor";
-import { format, type Edit, type FormatCommand } from "../format";
-import { createCategory, createNote, deleteCategory, deleteNote, renameCategory, updateNote } from "./actions";
+import { ImagePicker } from "../ImagePicker";
+import { createPage, deletePage, updateNote } from "./actions";
+import { BlockEditor } from "./editor/BlockEditor";
+import type { EditorContext } from "./editor/extensions";
 
-type View = "write" | "read" | "map";
-type Turn = { id: number; role: "user" | "assistant"; content: string; action?: AiAction };
+type View = "page" | "map";
 type Save = "idle" | "saving" | "saved" | "error";
+type Turn = { id: number; role: "user" | "assistant"; content: string; action?: AiAction };
+type Drop = { id: string; zone: "before" | "inside" | "after" };
+
+/** The server calls the notebook makes. Swappable so the UI can run without a database. */
+export type MusingsApi = {
+  createPage: typeof createPage;
+  updateNote: typeof updateNote;
+  deletePage: typeof deletePage;
+};
+const serverApi: MusingsApi = { createPage, updateNote, deletePage };
 
 const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const shortFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
+const byPosition = (a: Note, b: Note) => a.position - b.position || a.created_at.localeCompare(b.created_at);
+const titleOf = (n: Note) => n.title.trim() || "Untitled";
+
 export function Musings({
-  initialCategories,
   initialNotes,
   initialNoteId,
+  images,
   aiReady,
+  api = serverApi,
 }: {
-  initialCategories: NoteCategory[];
   initialNotes: Note[];
   initialNoteId: string | null;
+  images: ImageRow[];
   aiReady: boolean;
+  api?: MusingsApi;
 }) {
-  const [categories, setCategories] = useState(initialCategories);
   const [notes, setNotes] = useState(initialNotes);
   const [activeId, setActiveId] = useState<string | null>(
-    initialNoteId && initialNotes.some((n) => n.id === initialNoteId) ? initialNoteId : (initialNotes[0]?.id ?? null),
+    initialNoteId && initialNotes.some((n) => n.id === initialNoteId)
+      ? initialNoteId
+      : ([...initialNotes].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]?.id ?? null),
   );
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [view, setView] = useState<View>("write");
+  const [view, setView] = useState<View>("page");
   const [aiOpen, setAiOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [save, setSave] = useState<Save>("idle");
   const [error, setError] = useState("");
-  const [confirm, setConfirm] = useState<null | { kind: "note" | "category"; id: string; name: string }>(null);
+  const [confirm, setConfirm] = useState<null | { id: string; name: string; inside: number }>(null);
+  const [rev, setRev] = useState(0);
+  const [picker, setPicker] = useState<null | ((src: string, alt: string) => void)>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
   const [, startTransition] = useTransition();
 
   const active = notes.find((n) => n.id === activeId) ?? null;
-  const categoryName = (id: string | null) => categories.find((c) => c.id === id)?.name;
 
-  // Keep the URL in step with the open note, so a reload comes back to it.
+  // ── Tree helpers ───────────────────────────────────────────────
+  const kids = useMemo(() => {
+    const map = new Map<string | null, Note[]>();
+    for (const n of notes) {
+      const list = map.get(n.parent_id) ?? [];
+      list.push(n);
+      map.set(n.parent_id, list);
+    }
+    for (const list of map.values()) list.sort(byPosition);
+    return map;
+  }, [notes]);
+  const childrenOf = useCallback((id: string | null) => kids.get(id) ?? [], [kids]);
+  const byId = useMemo(() => new Map(notes.map((n) => [n.id, n])), [notes]);
+  const ancestors = useCallback(
+    (id: string | null) => {
+      const out: Note[] = [];
+      let cur = id ? byId.get(id)?.parent_id : null;
+      while (cur) {
+        const n = byId.get(cur);
+        if (!n || out.includes(n)) break;
+        out.unshift(n);
+        cur = n.parent_id;
+      }
+      return out;
+    },
+    [byId],
+  );
+  const descendantIds = useCallback(
+    (id: string) => {
+      const out = new Set<string>();
+      const walk = (p: string) =>
+        childrenOf(p).forEach((c) => {
+          out.add(c.id);
+          walk(c.id);
+        });
+      walk(id);
+      return out;
+    },
+    [childrenOf],
+  );
+  const nextPosition = useCallback(
+    (parent: string | null) => {
+      const list = childrenOf(parent);
+      return list.length ? list[list.length - 1].position + 1 : 1;
+    },
+    [childrenOf],
+  );
+
+  // Keep the URL on the open page, and its ancestors open in the sidebar.
   useEffect(() => {
-    const url = activeId ? `/studio/musings?note=${activeId}` : "/studio/musings";
-    window.history.replaceState(null, "", url);
+    window.history.replaceState(null, "", activeId ? pageHref(activeId) : "/studio/musings");
   }, [activeId]);
+  const [lastActive, setLastActive] = useState<string | null>(null);
+  if (activeId !== lastActive) {
+    setLastActive(activeId);
+    const opened: Record<string, boolean> = {};
+    ancestors(activeId).forEach((a) => {
+      opened[a.id] = true;
+    });
+    if (Object.keys(opened).length) setExpanded((e) => ({ ...e, ...opened }));
+  }
 
-  // ── Saving: debounce edits, flush on switch and on leave ───────
+  // ── Saving: debounce, flush on switch and leave ────────────────
   const pending = useRef<Map<string, Partial<Note>>>(new Map());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,15 +137,16 @@ export function Musings({
     timer.current = null;
     const batch = [...pending.current.entries()];
     pending.current.clear();
-    if (batch.length === 0) return;
+    if (!batch.length) return;
     setSave("saving");
     Promise.all(
       batch.map(async ([id, patch]) => {
-        const res = await updateNote({
+        const res = await api.updateNote({
           id,
           ...(patch.title !== undefined && { title: patch.title }),
           ...(patch.body !== undefined && { body: patch.body }),
-          ...(patch.category_id !== undefined && { category_id: patch.category_id }),
+          ...(patch.parent_id !== undefined && { parent_id: patch.parent_id }),
+          ...(patch.position !== undefined && { position: patch.position }),
           ...(patch.pinned !== undefined && { pinned: patch.pinned }),
           ...(patch.map !== undefined && { map: patch.map }),
         });
@@ -80,7 +159,7 @@ export function Musings({
         setSave("error");
         setError(e.message);
       });
-  }, []);
+  }, [api]);
 
   const patchNote = useCallback(
     (id: string, patch: Partial<Note>, immediate = false) => {
@@ -96,7 +175,7 @@ export function Musings({
 
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (pending.current.size > 0) {
+      if (pending.current.size) {
         flush();
         e.preventDefault();
       }
@@ -105,72 +184,79 @@ export function Musings({
     return () => window.removeEventListener("beforeunload", onLeave);
   }, [flush]);
 
-  function open(id: string) {
-    flush();
-    setActiveId(id);
-    setView("write");
-    setSideOpen(false);
-  }
-
-  // ── Create / delete ────────────────────────────────────────────
-  function newNote(categoryId: string | null) {
-    flush();
-    startTransition(async () => {
-      const res = await createNote(categoryId);
-      if (!res.ok) return setError(res.error);
-      setNotes((ns) => [res.data, ...ns]);
-      if (categoryId) setCollapsed((c) => ({ ...c, [categoryId]: false }));
-      setActiveId(res.data.id);
-      setView("write");
+  const open = useCallback(
+    (id: string) => {
+      flush();
+      setActiveId(id);
+      setView("page");
       setSideOpen(false);
-      requestAnimationFrame(() => document.getElementById("mu-title")?.focus());
-    });
-  }
+    },
+    [flush],
+  );
 
-  function newCategory(name: string) {
-    startTransition(async () => {
-      const res = await createCategory(name);
-      if (!res.ok) return setError(res.error);
-      setCategories((cs) => [...cs, res.data]);
-    });
-  }
+  // ── Create, move, delete ───────────────────────────────────────
+  const addPage = useCallback(
+    async (parent: string | null, title = "", go = true) => {
+      flush();
+      const res = await api.createPage({ parent_id: parent, position: nextPosition(parent), title });
+      if (!res.ok) {
+        setError(res.error);
+        return null;
+      }
+      setNotes((ns) => [...ns, res.data]);
+      if (parent) setExpanded((e) => ({ ...e, [parent]: true }));
+      if (go) {
+        setActiveId(res.data.id);
+        setView("page");
+        setSideOpen(false);
+        requestAnimationFrame(() => document.getElementById("mu-title")?.focus());
+      }
+      return res.data;
+    },
+    [api, flush, nextPosition],
+  );
 
-  function rename(id: string, name: string) {
-    const clean = name.trim();
-    if (!clean) return;
-    setCategories((cs) => cs.map((c) => (c.id === id ? { ...c, name: clean } : c)));
-    startTransition(async () => {
-      const res = await renameCategory(id, clean);
-      if (!res.ok) setError(res.error);
-    });
+  function move(id: string, target: Drop) {
+    if (id === target.id || descendantIds(id).has(target.id)) return;
+    const t = byId.get(target.id);
+    if (!t) return;
+    let parent: string | null;
+    let position: number;
+    if (target.zone === "inside") {
+      parent = t.id;
+      position = nextPosition(t.id);
+      setExpanded((e) => ({ ...e, [t.id]: true }));
+    } else {
+      parent = t.parent_id;
+      const sibs = childrenOf(parent).filter((s) => s.id !== id);
+      const i = sibs.findIndex((s) => s.id === t.id);
+      const neighbour = target.zone === "before" ? sibs[i - 1] : sibs[i + 1];
+      position = neighbour ? (t.position + neighbour.position) / 2 : t.position + (target.zone === "before" ? -1 : 1);
+    }
+    patchNote(id, { parent_id: parent, position }, true);
   }
 
   function confirmDelete() {
     if (!confirm) return;
     const target = confirm;
     startTransition(async () => {
-      if (target.kind === "note") {
-        pending.current.delete(target.id);
-        const res = await deleteNote(target.id);
-        if (!res.ok) return setError(res.error);
-        const rest = notes.filter((n) => n.id !== target.id);
-        setNotes(rest);
-        if (activeId === target.id) setActiveId(rest[0]?.id ?? null);
-      } else {
-        const res = await deleteCategory(target.id);
-        if (!res.ok) return setError(res.error);
-        setCategories((cs) => cs.filter((c) => c.id !== target.id));
-        setNotes((ns) => ns.map((n) => (n.category_id === target.id ? { ...n, category_id: null } : n)));
-      }
+      const gone = descendantIds(target.id);
+      gone.add(target.id);
+      gone.forEach((g) => pending.current.delete(g));
+      const res = await api.deletePage(target.id);
+      if (!res.ok) return setError(res.error);
+      const parent = byId.get(target.id)?.parent_id ?? null;
+      const rest = notes.filter((n) => !gone.has(n.id));
+      setNotes(rest);
+      if (activeId && gone.has(activeId)) setActiveId(parent ?? rest[0]?.id ?? null);
       setConfirm(null);
     });
   }
 
-  // Keyboard: Ctrl/⌘+Alt+N new note; Ctrl/⌘+S saves now; Ctrl/⌘+J toggles the assistant.
+  // Ctrl/⌘+Alt+N new page beside this one · Ctrl/⌘+S save now · Ctrl/⌘+J assistant
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
+      if (!(e.metaKey || e.ctrlKey)) return;
       const k = e.key.toLowerCase();
       if (k === "s") {
         e.preventDefault();
@@ -180,130 +266,240 @@ export function Musings({
         setAiOpen((o) => !o);
       } else if (k === "n" && e.altKey) {
         e.preventDefault();
-        newNote(active?.category_id ?? null);
+        addPage(active?.parent_id ?? null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [flush, addPage, active?.parent_id]);
+
+  // ── What the editor needs (a ref, so its plugins never hold stale data) ─
+  const pathLabel = useCallback((n: Note) => ["Musings", ...ancestors(n.id).map(titleOf)].join(" / "), [ancestors]);
+  const ctx = useRef<EditorContext>(null as unknown as EditorContext);
+  useEffect(() => {
+    ctx.current = {
+      pages: () => notes.map((n) => ({ id: n.id, title: titleOf(n), path: pathLabel(n) })),
+      currentId: () => activeId ?? "",
+      createPage: async (title, inside) => {
+        const page = await addPage(inside ? activeId : (active?.parent_id ?? null), title, false);
+        return page ? { id: page.id, title: titleOf(page) } : null;
+      },
+      openPage: (id) => (byId.has(id) ? open(id) : setError("That page no longer exists.")),
+      pickImage: (insert) => setPicker(() => insert),
+    };
   });
 
   // ── Sidebar data ───────────────────────────────────────────────
   const q = query.trim().toLowerCase();
-  const visible = useMemo(
-    () => (q ? notes.filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(q)) : notes),
+  const results = useMemo(
+    () =>
+      q
+        ? notes
+            .filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(q))
+            .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        : [],
     [notes, q],
   );
-  const pinned = visible.filter((n) => n.pinned);
-  const byCategory = (id: string | null) => visible.filter((n) => n.category_id === id);
+  const pinned = notes.filter((n) => n.pinned);
+  const backlinks = active ? notes.filter((n) => n.id !== active.id && n.body.includes(`note=${active.id}`)) : [];
+  const inside = active ? childrenOf(active.id) : [];
+
+  const renderRow = (note: Note, depth: number): React.ReactNode => {
+    const children = childrenOf(note.id);
+    const isOpen = expanded[note.id];
+    const zone = drop?.id === note.id ? drop.zone : null;
+    return (
+      <div key={note.id}>
+        <div
+          className={`mu__row${zone ? ` mu__row--${zone}` : ""}${dragId === note.id ? " mu__row--dragging" : ""}`}
+          style={{ paddingLeft: 6 + depth * 14 }}
+          draggable
+          onDragStart={(e) => {
+            setDragId(note.id);
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", titleOf(note));
+          }}
+          onDragEnd={() => {
+            setDragId(null);
+            setDrop(null);
+          }}
+          onDragOver={(e) => {
+            if (!dragId || dragId === note.id) return;
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            const y = (e.clientY - r.top) / r.height;
+            const next: Drop["zone"] = y < 0.28 ? "before" : y > 0.72 ? "after" : "inside";
+            if (drop?.id !== note.id || drop.zone !== next) setDrop({ id: note.id, zone: next });
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (dragId && drop) move(dragId, drop);
+            setDragId(null);
+            setDrop(null);
+          }}
+        >
+          <button
+            type="button"
+            className="mu__caret"
+            aria-label={isOpen ? `Collapse ${titleOf(note)}` : `Expand ${titleOf(note)}`}
+            aria-expanded={children.length ? Boolean(isOpen) : undefined}
+            onClick={() => setExpanded((s) => ({ ...s, [note.id]: !s[note.id] }))}
+            disabled={!children.length}
+          >
+            {children.length ? (isOpen ? "▾" : "▸") : "·"}
+          </button>
+          <button
+            type="button"
+            className="mu__row-title"
+            aria-current={note.id === activeId ? "page" : undefined}
+            onClick={() => open(note.id)}
+          >
+            {titleOf(note)}
+          </button>
+          <button
+            type="button"
+            className="mu__icon"
+            aria-label={`New page inside ${titleOf(note)}`}
+            title="Add a page inside"
+            onClick={() => addPage(note.id)}
+          >
+            +
+          </button>
+        </div>
+        {isOpen && children.map((c) => renderRow(c, depth + 1))}
+      </div>
+    );
+  };
 
   return (
     <div className={`mu${aiOpen ? " mu--ai" : ""}${sideOpen ? " mu--side" : ""}`}>
       {/* ── Sidebar ─────────────────────────────────────────── */}
-      <aside className="mu__side" aria-label="Notes">
+      <aside className="mu__side" aria-label="Pages">
         <div className="mu__side-head">
           <div>
             <p className="mu__label type caps">Musings</p>
             <p className="mu__today type mute">{dayFmt.format(new Date())}</p>
           </div>
-          <button type="button" className="btn btn--solid mu__new" onClick={() => newNote(null)} title="New note (Ctrl+Alt+N)">
-            + Note
+          <button type="button" className="btn btn--solid mu__new" onClick={() => addPage(null)} title="New page (Ctrl+Alt+N)">
+            + Page
           </button>
         </div>
 
         <input
           className="mu__search type"
           type="search"
-          placeholder="Search notes"
+          placeholder="Search pages"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search notes"
+          aria-label="Search pages"
         />
 
-        <div className="mu__tree">
-          {pinned.length > 0 && (
-            <Group label="Pinned" count={pinned.length}>
-              {pinned.map((n) => (
-                <NoteLink key={n.id} note={n} active={n.id === activeId} onOpen={open} />
+        <nav className="mu__tree" aria-label="Page tree">
+          {q ? (
+            <>
+              <p className="mu__section type caps mute">Results</p>
+              {results.length === 0 && <p className="mu__hint type mute">Nothing matches “{query}”.</p>}
+              {results.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  className="mu__result"
+                  aria-current={n.id === activeId ? "page" : undefined}
+                  onClick={() => open(n.id)}
+                >
+                  <span className="mu__row-title">{titleOf(n)}</span>
+                  <span className="mu__result-path type mute">{pathLabel(n)}</span>
+                </button>
               ))}
-            </Group>
-          )}
-
-          {categories.map((c) => {
-            const list = byCategory(c.id);
-            if (q && list.length === 0) return null;
-            return (
-              <Group
-                key={c.id}
-                label={c.name}
-                count={list.length}
-                collapsed={!q && collapsed[c.id]}
-                onToggle={() => setCollapsed((s) => ({ ...s, [c.id]: !s[c.id] }))}
-                onAdd={() => newNote(c.id)}
-                onRename={(name) => rename(c.id, name)}
-                onDelete={() => setConfirm({ kind: "category", id: c.id, name: c.name })}
+            </>
+          ) : (
+            <>
+              {pinned.length > 0 && (
+                <>
+                  <p className="mu__section type caps mute">Pinned</p>
+                  {pinned.map((n) => (
+                    <div key={n.id} className="mu__row" style={{ paddingLeft: 6 }}>
+                      <span className="mu__caret" aria-hidden="true">
+                        ★
+                      </span>
+                      <button
+                        type="button"
+                        className="mu__row-title"
+                        aria-current={n.id === activeId ? "page" : undefined}
+                        onClick={() => open(n.id)}
+                      >
+                        {titleOf(n)}
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+              <p
+                className={`mu__section type caps mute${dragId ? " mu__section--drop" : ""}`}
+                onDragOver={(e) => {
+                  if (dragId) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragId) patchNote(dragId, { parent_id: null, position: nextPosition(null) }, true);
+                  setDragId(null);
+                  setDrop(null);
+                }}
               >
-                {list.length === 0 ? (
-                  <button type="button" className="mu__empty-cat type mute" onClick={() => newNote(c.id)}>
-                    + Add the first note
-                  </button>
-                ) : (
-                  list.map((n) => <NoteLink key={n.id} note={n} active={n.id === activeId} onOpen={open} />)
-                )}
-              </Group>
-            );
-          })}
-
-          {(byCategory(null).length > 0 || categories.length === 0) && (
-            <Group
-              label="Unsorted"
-              count={byCategory(null).length}
-              collapsed={!q && collapsed.__unsorted}
-              onToggle={() => setCollapsed((s) => ({ ...s, __unsorted: !s.__unsorted }))}
-              onAdd={() => newNote(null)}
-            >
-              {byCategory(null).map((n) => (
-                <NoteLink key={n.id} note={n} active={n.id === activeId} onOpen={open} />
-              ))}
-              {byCategory(null).length === 0 && <p className="mu__empty-cat type mute">No notes yet.</p>}
-            </Group>
+                {dragId ? "Drop here for the top level" : "Pages"}
+              </p>
+              {childrenOf(null).length === 0 && <p className="mu__hint type mute">No pages yet.</p>}
+              {childrenOf(null).map((n) => renderRow(n, 0))}
+            </>
           )}
+        </nav>
 
-          {q && visible.length === 0 && <p className="mu__empty-cat type mute">Nothing matches “{query}”.</p>}
-        </div>
-
-        <NewCategory onCreate={newCategory} />
+        <button type="button" className="mu__add-cat type caps" onClick={() => addPage(null)}>
+          + New page
+        </button>
       </aside>
 
       {/* ── Canvas ──────────────────────────────────────────── */}
-      <section className="mu__canvas" aria-label="Note">
+      <section className="mu__canvas" aria-label="Page">
         <div className="mu__bar type">
           <button type="button" className="mu__tool mu__side-toggle caps" onClick={() => setSideOpen((o) => !o)}>
-            Notes
+            Pages
           </button>
           {active && (
+            <nav className="mu__crumbs" aria-label="Breadcrumb">
+              <span className="mute">Musings</span>
+              {ancestors(active.id).map((a) => (
+                <span key={a.id}>
+                  <span className="mute"> / </span>
+                  <button type="button" className="mu__crumb" onClick={() => open(a.id)}>
+                    {titleOf(a)}
+                  </button>
+                </span>
+              ))}
+              <span className="mute"> / </span>
+              <span className="mu__crumb-current">{titleOf(active)}</span>
+            </nav>
+          )}
+          <span className="mu__spacer" />
+          {active && (
             <>
+              <span className={`mu__save mute${save === "error" ? " mu__save--error" : ""}`} role="status" aria-live="polite">
+                {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : save === "error" ? "Not saved" : ""}
+              </span>
               <div className="mu__seg" role="tablist" aria-label="View">
-                {(["write", "read", "map"] as const).map((v) => (
-                  <button key={v} type="button" role="tab" aria-selected={view === v} className="mu__seg-btn caps" onClick={() => setView(v)}>
-                    {v === "write" ? "Write" : v === "read" ? "Read" : "Map"}
+                {(["page", "map"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === v}
+                    className="mu__seg-btn caps"
+                    onClick={() => setView(v)}
+                  >
+                    {v === "page" ? "Page" : "Map"}
                   </button>
                 ))}
               </div>
-              <label className="mu__move">
-                <span className="sr-only">Category</span>
-                <select
-                  className="mu__select type"
-                  value={active.category_id ?? ""}
-                  onChange={(e) => patchNote(active.id, { category_id: e.target.value || null }, true)}
-                >
-                  <option value="">Unsorted</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <button
                 type="button"
                 className="mu__tool caps"
@@ -312,22 +508,21 @@ export function Musings({
               >
                 {active.pinned ? "Unpin" : "Pin"}
               </button>
-              <span className={`mu__save mute${save === "error" ? " mu__save--error" : ""}`} role="status" aria-live="polite">
-                {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : save === "error" ? "Not saved" : ""}
-              </span>
+              <button
+                type="button"
+                className="mu__tool caps"
+                onClick={() => setConfirm({ id: active.id, name: titleOf(active), inside: descendantIds(active.id).size })}
+              >
+                Delete
+              </button>
             </>
           )}
-          <span className="mu__spacer" />
-          {active && (
-            <button
-              type="button"
-              className="mu__tool caps"
-              onClick={() => setConfirm({ kind: "note", id: active.id, name: active.title || "this note" })}
-            >
-              Delete
-            </button>
-          )}
-          <button type="button" className={`btn${aiOpen ? " btn--solid" : ""} mu__ai-toggle`} onClick={() => setAiOpen((o) => !o)} title="Assistant (Ctrl+J)">
+          <button
+            type="button"
+            className={`btn${aiOpen ? " btn--solid" : ""} mu__ai-toggle`}
+            onClick={() => setAiOpen((o) => !o)}
+            title="Assistant (Ctrl+J)"
+          >
             Assistant
           </button>
         </div>
@@ -342,21 +537,94 @@ export function Musings({
         )}
 
         {active ? (
-          <NoteCanvas
-            key={active.id}
-            note={active}
-            category={categoryName(active.category_id)}
-            view={view}
-            onChange={(patch, immediate) => patchNote(active.id, patch, immediate)}
-            onView={setView}
-            onRemap={() => setAiOpen(true)}
-          />
+          <div className="mu__page">
+            <p className="mu__date type mute">
+              {dayFmt.format(new Date(active.created_at))}
+              {new Date(active.updated_at).getTime() - new Date(active.created_at).getTime() > 60_000 &&
+                ` · edited ${shortFmt.format(new Date(active.updated_at))}, ${timeFmt.format(new Date(active.updated_at))}`}
+            </p>
+            <textarea
+              id="mu-title"
+              key={`t:${active.id}`}
+              className="mu__title"
+              rows={1}
+              maxLength={300}
+              placeholder="Untitled"
+              value={active.title}
+              aria-label="Page title"
+              ref={(el) => {
+                if (el) {
+                  el.style.height = "auto";
+                  el.style.height = `${el.scrollHeight}px`;
+                }
+              }}
+              onChange={(e) => {
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                patchNote(active.id, { title: e.target.value.replace(/\n/g, " ") });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  (document.querySelector(".mu__page .ProseMirror") as HTMLElement | null)?.focus();
+                }
+              }}
+            />
+
+            {inside.length > 0 && (
+              <div className="mu__inside">
+                {inside.map((c) => (
+                  <button key={c.id} type="button" className="mu__chip-page type" onClick={() => open(c.id)}>
+                    ▤ {titleOf(c)}
+                  </button>
+                ))}
+                <button type="button" className="mu__chip-page mu__chip-page--add type" onClick={() => addPage(active.id)}>
+                  + Page inside
+                </button>
+              </div>
+            )}
+
+            {view === "page" ? (
+              <BlockEditor
+                key={`${active.id}:${rev}`}
+                initial={active.body}
+                ctx={ctx}
+                autofocus={!active.body && Boolean(active.title)}
+                onChange={(md) => patchNote(active.id, { body: md })}
+              />
+            ) : (
+              <MapView
+                note={active}
+                onAsk={() => setAiOpen(true)}
+                onChange={(patch) => {
+                  patchNote(active.id, patch, true);
+                  if (patch.body !== undefined) {
+                    setRev((r) => r + 1);
+                    setView("page");
+                  }
+                }}
+              />
+            )}
+
+            {backlinks.length > 0 && (
+              <footer className="mu__backlinks">
+                <p className="mu__section type caps mute">Linked from</p>
+                <div className="mu__inside">
+                  {backlinks.map((b) => (
+                    <button key={b.id} type="button" className="mu__chip-page type" onClick={() => open(b.id)}>
+                      ↖ {titleOf(b)}
+                    </button>
+                  ))}
+                </div>
+              </footer>
+            )}
+          </div>
         ) : (
           <div className="mu__blank">
             <p className="mu__blank-title">A clear page.</p>
             <p className="mute">Write down an idea, a brainstorm or what came out of today&apos;s session.</p>
-            <button type="button" className="btn btn--solid" onClick={() => newNote(null)}>
-              Start a note
+            <button type="button" className="btn btn--solid" onClick={() => addPage(null)}>
+              Start a page
             </button>
           </div>
         )}
@@ -367,14 +635,15 @@ export function Musings({
         <Assistant
           key={active?.id ?? "none"}
           note={active}
-          category={active ? categoryName(active.category_id) : undefined}
+          path={active ? pathLabel(active) : undefined}
           ready={aiReady}
           onClose={() => setAiOpen(false)}
           onInsert={(text, mode) => {
             if (!active) return;
             const body = mode === "replace" ? text : `${active.body.trimEnd()}${active.body.trim() ? "\n\n" : ""}${text}\n`;
             patchNote(active.id, { body }, true);
-            setView("write");
+            setRev((r) => r + 1);
+            setView("page");
           }}
           onMap={(map) => {
             if (!active) return;
@@ -384,15 +653,26 @@ export function Musings({
         />
       )}
 
+      <ImagePicker
+        open={picker !== null}
+        images={images}
+        title="Insert an image"
+        onClose={() => setPicker(null)}
+        onPick={(img) => {
+          picker?.(publicImageUrl(img.path), img.alt);
+          setPicker(null);
+        }}
+      />
+
       {confirm && (
         <ConfirmDialog
-          title={confirm.kind === "note" ? `Delete “${confirm.name}”?` : `Delete the “${confirm.name}” category?`}
+          title={`Delete “${confirm.name}”?`}
           body={
-            confirm.kind === "note"
-              ? "The note and its map are gone for good. This can't be undone."
-              : "Its notes are kept and move to Unsorted."
+            confirm.inside
+              ? `This also deletes the ${confirm.inside} ${confirm.inside === 1 ? "page" : "pages"} inside it. This can't be undone.`
+              : "The page and its map are gone for good. This can't be undone."
           }
-          confirm={confirm.kind === "note" ? "Delete note" : "Delete category"}
+          confirm="Delete page"
           cancel="Keep it"
           onConfirm={confirmDelete}
           onCancel={() => setConfirm(null)}
@@ -402,299 +682,40 @@ export function Musings({
   );
 }
 
-// ── Sidebar pieces ───────────────────────────────────────────────
-function Group({
-  label,
-  count,
-  collapsed,
-  onToggle,
-  onAdd,
-  onRename,
-  onDelete,
-  children,
-}: {
-  label: string;
-  count: number;
-  collapsed?: boolean;
-  onToggle?: () => void;
-  onAdd?: () => void;
-  onRename?: (name: string) => void;
-  onDelete?: () => void;
-  children: React.ReactNode;
-}) {
-  const [editing, setEditing] = useState(false);
-  return (
-    <div className="mu__group">
-      <div className="mu__group-head">
-        {editing && onRename ? (
-          <input
-            className="mu__rename type"
-            defaultValue={label}
-            autoFocus
-            maxLength={80}
-            aria-label="Category name"
-            onBlur={(e) => {
-              onRename(e.target.value);
-              setEditing(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") setEditing(false);
-            }}
-          />
-        ) : (
-          <button
-            type="button"
-            className="mu__group-toggle type"
-            aria-expanded={!collapsed}
-            onClick={onToggle}
-            onDoubleClick={() => onRename && setEditing(true)}
-            title={onRename ? "Double-click to rename" : undefined}
-          >
-            <span className="mu__caret" aria-hidden="true">
-              {collapsed ? "▸" : "▾"}
-            </span>
-            <span className="mu__group-name">{label}</span>
-            <span className="mu__count mute">{count}</span>
-          </button>
-        )}
-        <span className="mu__group-tools">
-          {onRename && !editing && (
-            <button type="button" className="mu__icon" aria-label={`Rename ${label}`} title="Rename" onClick={() => setEditing(true)}>
-              ✎
-            </button>
-          )}
-          {onDelete && (
-            <button type="button" className="mu__icon" aria-label={`Delete ${label}`} title="Delete category" onClick={onDelete}>
-              ×
-            </button>
-          )}
-          {onAdd && (
-            <button type="button" className="mu__icon mu__icon--add" aria-label={`New note in ${label}`} title="New note here" onClick={onAdd}>
-              +
-            </button>
-          )}
-        </span>
-      </div>
-      {!collapsed && <div className="mu__group-body">{children}</div>}
-    </div>
-  );
-}
-
-function NoteLink({ note, active, onOpen }: { note: Note; active: boolean; onOpen: (id: string) => void }) {
-  const preview = note.body.replace(/[#>*_`~\-[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
-  return (
-    <button type="button" className="mu__note" aria-current={active ? "true" : undefined} onClick={() => onOpen(note.id)}>
-      <span className="mu__note-title">{note.title || shortFmt.format(new Date(note.created_at))}</span>
-      <span className="mu__note-meta type mute">
-        {shortFmt.format(new Date(note.updated_at))}
-        {preview ? ` · ${preview}` : ""}
-      </span>
-    </button>
-  );
-}
-
-function NewCategory({ onCreate }: { onCreate: (name: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  if (!open) {
+// ── Mind map ─────────────────────────────────────────────────────
+function MapView({ note, onAsk, onChange }: { note: Note; onAsk: () => void; onChange: (patch: Partial<Note>) => void }) {
+  if (!note.map) {
     return (
-      <button type="button" className="mu__add-cat type caps" onClick={() => setOpen(true)}>
-        + New category
-      </button>
+      <div className="mu__blank mu__blank--inline">
+        <p className="mu__blank-title">No map yet.</p>
+        <p className="mute">Open the assistant and choose “Map it” to turn this page into a mind map.</p>
+        <button type="button" className="btn" onClick={onAsk}>
+          Open the assistant
+        </button>
+      </div>
     );
   }
+  const map = note.map;
   return (
-    <form
-      className="mu__add-cat-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (name.trim()) onCreate(name);
-        setName("");
-        setOpen(false);
-      }}
-    >
-      <input
-        className="mu__search type"
-        autoFocus
-        maxLength={80}
-        placeholder="Category name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-        aria-label="New category name"
-      />
-      <button type="submit" className="btn">
-        Add
-      </button>
-    </form>
-  );
-}
-
-// ── The canvas ───────────────────────────────────────────────────
-const TOOLS: { cmd: FormatCommand; label: string; glyph: React.ReactNode }[] = [
-  { cmd: "h2", label: "Heading", glyph: "H" },
-  { cmd: "bold", label: "Bold (Ctrl+B)", glyph: <b>B</b> },
-  { cmd: "italic", label: "Italic (Ctrl+I)", glyph: <i>I</i> },
-  { cmd: "ul", label: "List", glyph: "•" },
-  { cmd: "task", label: "Checklist", glyph: "[ ]" },
-  { cmd: "quote", label: "Quote", glyph: "“”" },
-  { cmd: "link", label: "Link (Ctrl+K)", glyph: "Link" },
-  { cmd: "divider", label: "Divider", glyph: "—" },
-];
-
-function NoteCanvas({
-  note,
-  category,
-  view,
-  onChange,
-  onView,
-  onRemap,
-}: {
-  note: Note;
-  category?: string;
-  view: View;
-  onChange: (patch: Partial<Note>, immediate?: boolean) => void;
-  onView: (v: View) => void;
-  onRemap: () => void;
-}) {
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-
-  const grow = (el: HTMLTextAreaElement | null) => {
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  };
-  useEffect(() => {
-    grow(titleRef.current);
-  }, [note.title]);
-  useEffect(() => {
-    grow(bodyRef.current);
-  }, [note.body, view]);
-
-  function apply(edit: Edit) {
-    const el = bodyRef.current;
-    if (!el) return;
-    el.focus();
-    el.setSelectionRange(edit.from, edit.to);
-    const ok = edit.text ? document.execCommand("insertText", false, edit.text) : document.execCommand("delete");
-    if (!ok) {
-      el.setRangeText(edit.text, edit.from, edit.to, "end");
-      onChange({ body: el.value });
-    }
-    requestAnimationFrame(() => el.setSelectionRange(edit.selStart, edit.selEnd));
-  }
-  const run = (cmd: FormatCommand) => {
-    const el = bodyRef.current;
-    if (el) apply(format(cmd, el.value, el.selectionStart, el.selectionEnd));
-  };
-
-  const created = new Date(note.created_at);
-  const edited = new Date(note.updated_at);
-
-  return (
-    <div className="mu__page">
-      <p className="mu__date type mute">
-        {dayFmt.format(created)}
-        {category ? ` / ${category}` : " / Musings"}
-        {edited.getTime() - created.getTime() > 60_000 ? ` · edited ${shortFmt.format(edited)}, ${timeFmt.format(edited)}` : ""}
-      </p>
-      <textarea
-        id="mu-title"
-        ref={titleRef}
-        className="mu__title"
-        rows={1}
-        maxLength={300}
-        placeholder={shortFmt.format(created)}
-        value={note.title}
-        aria-label="Title"
-        onChange={(e) => onChange({ title: e.target.value.replace(/\n/g, " ") })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            bodyRef.current?.focus();
-          }
-        }}
-      />
-
-      {view === "write" && (
-        <>
-          <div className="mu__tools" role="toolbar" aria-label="Formatting">
-            {TOOLS.map((t) => (
-              <button
-                key={t.cmd}
-                type="button"
-                className="ed__fmt"
-                title={t.label}
-                aria-label={t.label}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => run(t.cmd)}
-              >
-                {t.glyph}
-              </button>
-            ))}
-          </div>
-          <textarea
-            ref={bodyRef}
-            className="mu__body"
-            placeholder="Start typing. Ideas, feedback from a session, a brainstorm, anything."
-            value={note.body}
-            aria-label="Note"
-            onChange={(e) => onChange({ body: e.target.value })}
-            onKeyDown={(e) => {
-              if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-              const k = e.key.toLowerCase();
-              const cmd: FormatCommand | null = k === "b" ? "bold" : k === "i" ? "italic" : k === "k" ? "link" : null;
-              if (cmd) {
-                e.preventDefault();
-                run(cmd);
-              }
-            }}
-          />
-        </>
-      )}
-
-      {view === "read" && (
-        <div className="mu__read post--size-m post--space-normal">
-          {note.body.trim() ? <Prose source={note.body} /> : <p className="mute type">Nothing written yet.</p>}
-        </div>
-      )}
-
-      {view === "map" &&
-        (note.map ? (
-          <div className="mu__mapwrap">
-            <div className="mu__map-tools type">
-              <button type="button" className="mu__tool caps" onClick={onRemap}>
-                Redo with the assistant
-              </button>
-              <button
-                type="button"
-                className="mu__tool caps"
-                onClick={() => {
-                  onChange({ body: `${note.body.trimEnd()}\n\n## Map\n\n${mapToOutline(note.map!)}\n` }, true);
-                  onView("write");
-                }}
-              >
-                Add to note as outline
-              </button>
-              <button type="button" className="mu__tool caps" onClick={() => onChange({ map: null }, true)}>
-                Clear map
-              </button>
-            </div>
-            <div className="mu__map" role="img" aria-label={`Mind map: ${mapToOutline(note.map).replace(/\*\*/g, "")}`}>
-              <MindNode node={note.map} depth={0} />
-            </div>
-          </div>
-        ) : (
-          <div className="mu__blank mu__blank--inline">
-            <p className="mu__blank-title">No map yet.</p>
-            <p className="mute">Open the assistant and choose “Map it” to turn this note into a mind map.</p>
-            <button type="button" className="btn" onClick={onRemap}>
-              Open the assistant
-            </button>
-          </div>
-        ))}
+    <div className="mu__mapwrap">
+      <div className="mu__map-tools type">
+        <button type="button" className="mu__tool caps" onClick={onAsk}>
+          Redo with the assistant
+        </button>
+        <button
+          type="button"
+          className="mu__tool caps"
+          onClick={() => onChange({ body: `${note.body.trimEnd()}\n\n## Map\n\n${mapToOutline(map)}\n` })}
+        >
+          Add to page as outline
+        </button>
+        <button type="button" className="mu__tool caps" onClick={() => onChange({ map: null })}>
+          Clear map
+        </button>
+      </div>
+      <div className="mu__map" role="img" aria-label={`Mind map: ${mapToOutline(map).replace(/\*\*/g, "")}`}>
+        <MindNode node={map} depth={0} />
+      </div>
     </div>
   );
 }
@@ -725,14 +746,14 @@ function mapToOutline(node: MapNode, depth = 0): string {
 // ── The assistant ────────────────────────────────────────────────
 function Assistant({
   note,
-  category,
+  path,
   ready,
   onClose,
   onInsert,
   onMap,
 }: {
   note: Note | null;
-  category?: string;
+  path?: string;
   ready: boolean;
   onClose: () => void;
   onInsert: (text: string, mode: "append" | "replace") => void;
@@ -754,8 +775,10 @@ function Assistant({
     setErr("");
     setBusy(action);
     const history = turns.filter((t) => t.action === "chat").map(({ role, content }) => ({ role, content }));
-    if (action === "chat") setTurns((t) => [...t, { id: ++seq.current, role: "user", content: text ?? "", action }]);
-    else setTurns((t) => [...t, { id: ++seq.current, role: "user", content: AI_ACTIONS[action].label, action }]);
+    setTurns((t) => [
+      ...t,
+      { id: ++seq.current, role: "user", content: action === "chat" ? (text ?? "") : AI_ACTIONS[action].label, action },
+    ]);
     try {
       const res = await fetch("/api/musings", {
         method: "POST",
@@ -765,7 +788,7 @@ function Assistant({
           noteId: note.id,
           title: note.title,
           body: note.body,
-          category,
+          category: path?.slice(0, 80),
           question: text,
           history: action === "chat" ? history.slice(-12) : undefined,
         }),
@@ -797,12 +820,19 @@ function Assistant({
       {!ready ? (
         <p className="s-alert type">Add OPENAI_API_KEY to .env.local and restart the server.</p>
       ) : !note ? (
-        <p className="mute type mu__ai-hint">Open a note and the assistant will work with it.</p>
+        <p className="mute type mu__ai-hint">Open a page and the assistant will work with it.</p>
       ) : (
         <>
           <div className="mu__ai-actions">
             {(Object.keys(AI_ACTIONS) as (keyof typeof AI_ACTIONS)[]).map((a) => (
-              <button key={a} type="button" className="mu__chip type" title={AI_ACTIONS[a].hint} disabled={Boolean(busy)} onClick={() => ask(a)}>
+              <button
+                key={a}
+                type="button"
+                className="mu__chip type"
+                title={AI_ACTIONS[a].hint}
+                disabled={Boolean(busy)}
+                onClick={() => ask(a)}
+              >
                 {busy === a ? "Working…" : AI_ACTIONS[a].label}
               </button>
             ))}
@@ -811,8 +841,8 @@ function Assistant({
           <div className="mu__thread" aria-live="polite">
             {turns.length === 0 && (
               <p className="mute type mu__ai-hint">
-                Ask about “{note.title || "this note"}”, or pick an action. Map it draws a mind map; Next steps turns session
-                feedback into a checklist.
+                Ask about “{titleOf(note)}”, or pick an action. Map it draws a mind map; Next steps turns session feedback
+                into a checklist.
               </p>
             )}
             {turns.map((t) =>
@@ -828,11 +858,11 @@ function Assistant({
                   {t.action !== "map" && (
                     <div className="mu__a-tools type">
                       <button type="button" className="mu__tool caps" onClick={() => onInsert(t.content, "append")}>
-                        Add to note
+                        Add to page
                       </button>
                       {t.action === "sharpen" && (
                         <button type="button" className="mu__tool caps" onClick={() => onInsert(t.content, "replace")}>
-                          Replace note
+                          Replace page
                         </button>
                       )}
                       <button type="button" className="mu__tool caps" onClick={() => navigator.clipboard?.writeText(t.content)}>
@@ -865,7 +895,7 @@ function Assistant({
             <textarea
               className="mu__ask-input"
               rows={2}
-              placeholder="Ask anything about this note"
+              placeholder="Ask anything about this page"
               value={question}
               maxLength={4000}
               onChange={(e) => setQuestion(e.target.value)}
