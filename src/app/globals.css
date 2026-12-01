@@ -1,0 +1,229 @@
+/* ─────────────────────────────────────────────────────────────
+   DITT — black on white, white on black. Nothing else.
+   Type voices:
+     --f-head  Libre Franklin  (nameplate, headlines, UI)
+     --f-read  Source Serif 4  (the reading column)
+     --f-type  Courier Prime   (the typewriter: dates, numbers, labels)
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  --ink: #000;
+  --paper: #fff;
+  --mute: color-mix(in srgb, var(--ink) 60%, var(--paper));
+  --faint: color-mix(in srgb, var(--ink) 14%, var(--paper));
+  --wash: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  --rule: 1px solid var(--ink);
+  --rule-faint: 1px solid var(--faint);
+
+  --page: min(1240px, 100% - 2 * var(--gutter));
+  --gutter: clamp(16px, 4vw, 40px);
+  --measure: 64ch;
+  --column: 680px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* A quiet scale: the biggest thing on any page is a post title. */
+  --step--1: 0.8125rem;
+  --step-0: 1rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.1875rem;
+  --step-3: clamp(1.375rem, 1.2rem + 0.6vw, 1.625rem);
+  --step-4: clamp(1.75rem, 1.5rem + 1vw, 2.25rem);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --ink: #fff;
+  --paper: #000;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #fff;
+    --paper: #000;
+    color-scheme: dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scrollbar-color: var(--ink) var(--paper);
+  scrollbar-width: thin;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--f-head), system-ui, sans-serif;
+  font-size: var(--step-0);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: -100px;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 8px 12px;
+  font-family: var(--f-type);
+  z-index: 10;
+}
+.skip:focus {
+  top: 8px;
+}
+
+/* The typewriter voice */
+.type {
+  font-family: var(--f-type), ui-monospace, monospace;
+  font-size: var(--step--1);
+  letter-spacing: 0.02em;
+}
+.caps {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.mute {
+  color: var(--mute);
+}
+
+.page {
+  width: var(--page);
+  margin-inline: auto;
+}
+
+/* ── Buttons (shared by site + studio) ─────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--f-type), ui-monospace, monospace;
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 140ms var(--ease-out);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn--solid {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .btn--solid:hover:not(:disabled) {
+    background: var(--paper);
+    color: var(--ink);
+  }
+}
+
+.btn--quiet {
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+.theme-swatch {
+  width: 14px;
+  height: 14px;
+  border: var(--rule);
+  background: linear-gradient(90deg, var(--ink) 50%, var(--paper) 50%);
+  transition: transform 300ms var(--ease-in-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  button:hover > .theme-swatch {
+    transform: rotate(180deg);
+  }
+}
