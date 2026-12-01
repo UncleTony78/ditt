@@ -1,0 +1,168 @@
+/* ── Brainstorm and voice ─────────────────────────────────────── */
+
+/* Microphone button */
+.mic {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.mic__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: var(--rule);
+  background: none;
+  font-family: var(--f-type);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 100ms var(--ease-out);
+}
+.mic__btn:active {
+  transform: scale(0.96);
+}
+.mic__btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.mic__btn--on {
+  background: var(--ink);
+  color: var(--paper);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mic__btn:not(.mic__btn--on):not(:disabled):hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+.mic__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: mic-pulse 1s ease-in-out infinite;
+}
+@keyframes mic-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+.mic__cancel {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-family: var(--f-type);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.mic__error {
+  flex-basis: 100%;
+  font-family: var(--f-type);
+  font-size: 0.6875rem;
+}
+
+/* Brainstorm thread */
+.bs__start {
+  display: grid;
+  gap: 8px;
+}
+.bs__start-title {
+  font-family: var(--f-head);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.bs__start .mu__ai-hint {
+  padding: 0 0 4px;
+}
+.bs__starter {
+  padding: 8px 10px;
+  border: var(--rule-faint);
+  background: none;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .bs__starter:hover {
+    border-color: var(--ink);
+  }
+}
+.bs__done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  background: var(--wash);
+  font-size: 0.75rem;
+}
+.bs__quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px 0;
+  border-top: var(--rule-faint);
+}
+
+/* Brainstorm composer: text on top, voice and send below */
+.mu__ask:has(.bs__voice) {
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "input input"
+    "voice send";
+  align-items: center;
+}
+.mu__ask:has(.bs__voice) .mu__ask-input {
+  grid-area: input;
+}
+.bs__send {
+  grid-area: send;
+}
+.bs__voice {
+  grid-area: voice;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.bs__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.bs__toggle input {
+  accent-color: var(--ink);
+}
+
+/* Keep the page bar on one line: the breadcrumb gives way first. */
+@media (min-width: 1101px) {
+  .mu__bar {
+    flex-wrap: nowrap;
+  }
+  .mu__crumbs {
+    flex: 1 1 auto;
+  }
+  .mu__bar .mu__spacer {
+    display: none;
+  }
+  .mu__bar > :not(.mu__crumbs) {
+    flex: none;
+  }
+}
+
+/* Dictation in the page bar */
+.mu__dictate .mic__btn {
+  border-color: var(--faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic__dot {
+    animation: none;
+  }
+}

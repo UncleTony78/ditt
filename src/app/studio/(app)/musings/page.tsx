@@ -5,6 +5,7 @@ import type { ImageRow } from "@/lib/types";
 import { Musings } from "./Musings";
 import "./musings.css";
 import "./editor.css";
+import "./voice.css";
 
 export const metadata: Metadata = { title: "Musings" };
 

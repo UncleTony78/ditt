@@ -1,19 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Prose } from "@/components/Prose";
 import { publicImageUrl } from "@/lib/env";
-import { AI_ACTIONS, pageHref, type AiAction, type MapNode, type Note } from "@/lib/musings";
+import { pageHref, type BrainstormAction, type MapNode, type Note } from "@/lib/musings";
 import type { ImageRow } from "@/lib/types";
 import { ConfirmDialog } from "../Editor";
 import { ImagePicker } from "../ImagePicker";
 import { createPage, deletePage, updateNote } from "./actions";
+import { Assistant, type Applied } from "./Assistant";
 import { BlockEditor } from "./editor/BlockEditor";
+import { MicButton } from "./voice";
+import type { Editor } from "@tiptap/react";
 import type { EditorContext } from "./editor/extensions";
 
 type View = "page" | "map";
 type Save = "idle" | "saving" | "saved" | "error";
-type Turn = { id: number; role: "user" | "assistant"; content: string; action?: AiAction };
 type Drop = { id: string; zone: "before" | "inside" | "after" };
 
 /** The server calls the notebook makes. Swappable so the UI can run without a database. */
@@ -63,6 +64,7 @@ export function Musings({
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [, startTransition] = useTransition();
+  const editorRef = useRef<Editor | null>(null);
 
   const active = notes.find((n) => n.id === activeId) ?? null;
 
@@ -196,9 +198,9 @@ export function Musings({
 
   // ── Create, move, delete ───────────────────────────────────────
   const addPage = useCallback(
-    async (parent: string | null, title = "", go = true) => {
+    async (parent: string | null, title = "", go = true, body?: string) => {
       flush();
-      const res = await api.createPage({ parent_id: parent, position: nextPosition(parent), title });
+      const res = await api.createPage({ parent_id: parent, position: nextPosition(parent), title, ...(body ? { body } : {}) });
       if (!res.ok) {
         setError(res.error);
         return null;
@@ -288,6 +290,60 @@ export function Musings({
       pickImage: (insert) => setPicker(() => insert),
     };
   });
+
+  // ── Brainstorm: apply the assistant's changes to the open page ──
+  async function applyBrainstorm(actions: BrainstormAction[]): Promise<Applied> {
+    if (!active) return { done: [], undo: null };
+    const undo = { title: active.title, body: active.body };
+    let title = active.title;
+    let body = active.body;
+    let touched = false;
+    const done: string[] = [];
+    for (const a of actions) {
+      if (a.type === "set_title" && a.title.trim()) {
+        title = a.title.trim();
+        touched = true;
+        done.push(`Renamed to “${title}”`);
+      } else if (a.type === "replace_page" && a.markdown.trim()) {
+        const { heading, rest } = splitHeading(a.markdown);
+        body = rest;
+        if (!title.trim()) title = (a.title || heading).trim();
+        touched = true;
+        done.push("Rewrote the page");
+      } else if (a.type === "append_to_page" && a.markdown.trim()) {
+        body = `${body.trimEnd()}${body.trim() ? "\n\n" : ""}${a.markdown.trim()}\n`;
+        touched = true;
+        done.push("Added to the page");
+      } else if (a.type === "create_subpage" && a.title.trim()) {
+        const page = await addPage(active.id, a.title.trim(), false, splitHeading(a.markdown).rest);
+        if (page) done.push(`Created “${a.title.trim()}” inside this page`);
+      }
+    }
+    if (touched) {
+      patchNote(active.id, { title, body }, true);
+      setRev((r) => r + 1);
+      setView("page");
+    }
+    return { done, undo: touched ? undo : null };
+  }
+
+  function undoBrainstorm(snapshot: { title: string; body: string }) {
+    if (!active) return;
+    patchNote(active.id, snapshot, true);
+    setRev((r) => r + 1);
+  }
+
+  // Dictation goes in at the cursor; on the Map view it's added to the end of the page.
+  function dictate(text: string) {
+    if (!active) return;
+    const ed = editorRef.current;
+    if (view === "page" && ed && !ed.isDestroyed) {
+      ed.chain().focus().insertContent(`${text} `).run();
+    } else {
+      patchNote(active.id, { body: `${active.body.trimEnd()}${active.body.trim() ? "\n\n" : ""}${text}\n` }, true);
+      setRev((r) => r + 1);
+    }
+  }
 
   // ── Sidebar data ───────────────────────────────────────────────
   const q = query.trim().toLowerCase();
@@ -483,6 +539,7 @@ export function Musings({
           <span className="mu__spacer" />
           {active && (
             <>
+              <MicButton label="Dictate" className="mu__dictate" onText={dictate} />
               <span className={`mu__save mute${save === "error" ? " mu__save--error" : ""}`} role="status" aria-live="polite">
                 {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : save === "error" ? "Not saved" : ""}
               </span>
@@ -591,6 +648,9 @@ export function Musings({
                 ctx={ctx}
                 autofocus={!active.body && Boolean(active.title)}
                 onChange={(md) => patchNote(active.id, { body: md })}
+                onReady={(ed) => {
+                  editorRef.current = ed;
+                }}
               />
             ) : (
               <MapView
@@ -636,6 +696,7 @@ export function Musings({
           key={active?.id ?? "none"}
           note={active}
           path={active ? pathLabel(active) : undefined}
+          subpages={inside.map(titleOf)}
           ready={aiReady}
           onClose={() => setAiOpen(false)}
           onInsert={(text, mode) => {
@@ -650,6 +711,8 @@ export function Musings({
             patchNote(active.id, { map }, true);
             setView("map");
           }}
+          onApply={applyBrainstorm}
+          onUndo={undoBrainstorm}
         />
       )}
 
@@ -743,175 +806,8 @@ function mapToOutline(node: MapNode, depth = 0): string {
   return [line, ...(node.children ?? []).map((c) => mapToOutline(c, depth + 1))].join("\n");
 }
 
-// ── The assistant ────────────────────────────────────────────────
-function Assistant({
-  note,
-  path,
-  ready,
-  onClose,
-  onInsert,
-  onMap,
-}: {
-  note: Note | null;
-  path?: string;
-  ready: boolean;
-  onClose: () => void;
-  onInsert: (text: string, mode: "append" | "replace") => void;
-  onMap: (map: MapNode) => void;
-}) {
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [busy, setBusy] = useState<AiAction | null>(null);
-  const [question, setQuestion] = useState("");
-  const [err, setErr] = useState("");
-  const seq = useRef(0);
-  const endRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [turns, busy]);
-
-  async function ask(action: AiAction, text?: string) {
-    if (!note || busy) return;
-    setErr("");
-    setBusy(action);
-    const history = turns.filter((t) => t.action === "chat").map(({ role, content }) => ({ role, content }));
-    setTurns((t) => [
-      ...t,
-      { id: ++seq.current, role: "user", content: action === "chat" ? (text ?? "") : AI_ACTIONS[action].label, action },
-    ]);
-    try {
-      const res = await fetch("/api/musings", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          action,
-          noteId: note.id,
-          title: note.title,
-          body: note.body,
-          category: path?.slice(0, 80),
-          question: text,
-          history: action === "chat" ? history.slice(-12) : undefined,
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as { text?: string; map?: MapNode; error?: string };
-      if (!res.ok) throw new Error(json.error ?? "The assistant didn't answer.");
-      if (json.map) {
-        onMap(json.map);
-        setTurns((t) => [...t, { id: ++seq.current, role: "assistant", content: "Mapped. It's on the Map tab.", action }]);
-      } else {
-        setTurns((t) => [...t, { id: ++seq.current, role: "assistant", content: json.text ?? "", action }]);
-      }
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Something went wrong.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <aside className="mu__ai" aria-label="Assistant">
-      <div className="mu__ai-head">
-        <p className="mu__label type caps">Assistant</p>
-        <button type="button" className="mu__icon" aria-label="Close the assistant" onClick={onClose}>
-          ×
-        </button>
-      </div>
-
-      {!ready ? (
-        <p className="s-alert type">Add OPENAI_API_KEY to .env.local and restart the server.</p>
-      ) : !note ? (
-        <p className="mute type mu__ai-hint">Open a page and the assistant will work with it.</p>
-      ) : (
-        <>
-          <div className="mu__ai-actions">
-            {(Object.keys(AI_ACTIONS) as (keyof typeof AI_ACTIONS)[]).map((a) => (
-              <button
-                key={a}
-                type="button"
-                className="mu__chip type"
-                title={AI_ACTIONS[a].hint}
-                disabled={Boolean(busy)}
-                onClick={() => ask(a)}
-              >
-                {busy === a ? "Working…" : AI_ACTIONS[a].label}
-              </button>
-            ))}
-          </div>
-
-          <div className="mu__thread" aria-live="polite">
-            {turns.length === 0 && (
-              <p className="mute type mu__ai-hint">
-                Ask about “{titleOf(note)}”, or pick an action. Map it draws a mind map; Next steps turns session feedback
-                into a checklist.
-              </p>
-            )}
-            {turns.map((t) =>
-              t.role === "user" ? (
-                <p key={t.id} className="mu__q type">
-                  {t.content}
-                </p>
-              ) : (
-                <div key={t.id} className="mu__a">
-                  <div className="post--size-s post--space-tight">
-                    <Prose source={t.content} />
-                  </div>
-                  {t.action !== "map" && (
-                    <div className="mu__a-tools type">
-                      <button type="button" className="mu__tool caps" onClick={() => onInsert(t.content, "append")}>
-                        Add to page
-                      </button>
-                      {t.action === "sharpen" && (
-                        <button type="button" className="mu__tool caps" onClick={() => onInsert(t.content, "replace")}>
-                          Replace page
-                        </button>
-                      )}
-                      <button type="button" className="mu__tool caps" onClick={() => navigator.clipboard?.writeText(t.content)}>
-                        Copy
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ),
-            )}
-            {busy && <p className="mu__thinking type mute">Thinking…</p>}
-            {err && (
-              <p className="mu__error type" role="alert">
-                {err}
-              </p>
-            )}
-            <div ref={endRef} />
-          </div>
-
-          <form
-            className="mu__ask"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const text = question.trim();
-              if (!text) return;
-              setQuestion("");
-              ask("chat", text);
-            }}
-          >
-            <textarea
-              className="mu__ask-input"
-              rows={2}
-              placeholder="Ask anything about this page"
-              value={question}
-              maxLength={4000}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            <button type="submit" className="btn btn--solid" disabled={Boolean(busy) || !question.trim()}>
-              Send
-            </button>
-          </form>
-        </>
-      )}
-    </aside>
-  );
+/** Pulls a leading "# Title" line off generated Markdown, since the page title lives above the editor. */
+function splitHeading(markdown: string): { heading: string; rest: string } {
+  const m = /^\s*#\s+(.+)\n+/.exec(markdown);
+  return m ? { heading: m[1].trim(), rest: markdown.slice(m[0].length) } : { heading: "", rest: markdown };
 }

@@ -32,3 +32,10 @@ export type AiAction = keyof typeof AI_ACTIONS | "chat";
 /** Links between pages are ordinary Markdown links to this address. */
 export const pageHref = (id: string) => `/studio/musings?note=${id}`;
 export const PAGE_LINK = /\/studio\/musings\?note=([0-9a-f-]{36})/i;
+
+/** A change the brainstorm assistant makes to the open page. */
+export type BrainstormAction = {
+  type: "set_title" | "replace_page" | "append_to_page" | "create_subpage";
+  title: string;
+  markdown: string;
+};

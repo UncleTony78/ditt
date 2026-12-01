@@ -20,10 +20,12 @@ type Props = {
   initial: string;
   ctx: { current: EditorContext };
   onChange: (markdown: string) => void;
+  /** Hands the editor to the notebook (for dictation), and null when it goes away. */
+  onReady?: (editor: Editor | null) => void;
   autofocus?: boolean;
 };
 
-export function BlockEditor({ initial, ctx, onChange, autofocus }: Props) {
+export function BlockEditor({ initial, ctx, onChange, onReady, autofocus }: Props) {
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -81,6 +83,13 @@ export function BlockEditor({ initial, ctx, onChange, autofocus }: Props) {
     },
     onUpdate: ({ editor: e }) => onChangeRef.current(e.getMarkdown()),
   });
+
+  useEffect(() => {
+    if (!editor) return;
+    onReady?.(editor);
+    return () => onReady?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
 
   if (!editor) return <div className="be be--loading prose" aria-hidden="true" />;
 

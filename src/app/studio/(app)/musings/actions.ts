@@ -17,10 +17,20 @@ function fail(error: { code?: string } | null, fallback: string): { ok: false; e
   return { ok: false, error: fallback };
 }
 
-export async function createPage(input: { parent_id: string | null; position: number; title?: string }): Promise<Result<Note>> {
+export async function createPage(input: {
+  parent_id: string | null;
+  position: number;
+  title?: string;
+  body?: string;
+}): Promise<Result<Note>> {
   const { supabase } = await requireOwner();
   const parsed = z
-    .object({ parent_id: id.nullable(), position: z.number().finite(), title: z.string().max(300).optional() })
+    .object({
+      parent_id: id.nullable(),
+      position: z.number().finite(),
+      title: z.string().max(300).optional(),
+      body: z.string().max(200_000).optional(),
+    })
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "Couldn't create the page." };
   const { data, error } = await supabase.from("notes").insert(parsed.data).select("*").single();
