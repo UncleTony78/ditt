@@ -6,9 +6,10 @@ import { pageHref, type BrainstormAction, type MapNode, type Note } from "@/lib/
 import type { ImageRow } from "@/lib/types";
 import { ConfirmDialog } from "../Editor";
 import { ImagePicker } from "../ImagePicker";
-import { createPage, deletePage, updateNote } from "./actions";
+import { createPage, deletePage, sharePage, unsharePage, updateNote } from "./actions";
 import { Assistant, type Applied } from "./Assistant";
 import { BlockEditor } from "./editor/BlockEditor";
+import { ShareDialog } from "./ShareDialog";
 import { MicButton } from "./voice";
 import type { Editor } from "@tiptap/react";
 import type { EditorContext } from "./editor/extensions";
@@ -22,8 +23,10 @@ export type MusingsApi = {
   createPage: typeof createPage;
   updateNote: typeof updateNote;
   deletePage: typeof deletePage;
+  sharePage: typeof sharePage;
+  unsharePage: typeof unsharePage;
 };
-const serverApi: MusingsApi = { createPage, updateNote, deletePage };
+const serverApi: MusingsApi = { createPage, updateNote, deletePage, sharePage, unsharePage };
 
 const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const shortFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
@@ -61,6 +64,7 @@ export function Musings({
   const [confirm, setConfirm] = useState<null | { id: string; name: string; inside: number }>(null);
   const [rev, setRev] = useState(0);
   const [picker, setPicker] = useState<null | ((src: string, alt: string) => void)>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [, startTransition] = useTransition();
@@ -565,6 +569,9 @@ export function Musings({
               >
                 {active.pinned ? "Unpin" : "Pin"}
               </button>
+              <button type="button" className="mu__tool caps" onClick={() => setShareOpen(true)} title="Share link, Markdown, PDF">
+                {active.share_token ? "Shared" : "Share"}
+              </button>
               <button
                 type="button"
                 className="mu__tool caps"
@@ -726,6 +733,34 @@ export function Musings({
           setPicker(null);
         }}
       />
+
+      {shareOpen && active && (
+        <ShareDialog
+          note={active}
+          inside={(() => {
+            const out: { note: Note; depth: number }[] = [];
+            const walk = (p: string, d: number) =>
+              childrenOf(p).forEach((c) => {
+                out.push({ note: c, depth: d });
+                walk(c.id, d + 1);
+              });
+            walk(active.id, 1);
+            return out;
+          })()}
+          onShare={async () => {
+            flush();
+            const res = await api.sharePage(active.id);
+            if (res.ok) setNotes((ns) => ns.map((n) => (n.id === active.id ? { ...n, share_token: res.data.token } : n)));
+            return res;
+          }}
+          onUnshare={async () => {
+            const res = await api.unsharePage(active.id);
+            if (res.ok) setNotes((ns) => ns.map((n) => (n.id === active.id ? { ...n, share_token: null } : n)));
+            return res;
+          }}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
 
       {confirm && (
         <ConfirmDialog

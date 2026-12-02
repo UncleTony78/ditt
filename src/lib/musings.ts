@@ -11,6 +11,8 @@ export type Note = {
   body: string;
   map: MapNode | null;
   pinned: boolean;
+  /** Set while the page has a private read-only link (/s/<token>). */
+  share_token?: string | null;
   created_at: string;
   updated_at: string;
 };

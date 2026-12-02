@@ -1,0 +1,77 @@
+/* Paper-ready Musings page. Always black on white, whatever the screen theme. */
+.print {
+  --ink: #000;
+  --paper: #fff;
+  --mute: rgba(0, 0, 0, 0.6);
+  --faint: rgba(0, 0, 0, 0.14);
+  --wash: rgba(0, 0, 0, 0.04);
+  min-height: 100dvh;
+  padding: 0 var(--gutter) 64px;
+  background: #fff;
+  color: #000;
+}
+.print__bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: 640px;
+  margin: 0 auto 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid #000;
+  background: #fff;
+  font-size: 0.8125rem;
+}
+.print__spacer {
+  flex: 1;
+}
+.print__page--next {
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(0, 0, 0, 0.14);
+}
+.print .prose {
+  padding-bottom: 0;
+}
+
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .print {
+    padding: 0;
+  }
+  .print__bar {
+    display: none;
+  }
+  .print__page--next {
+    break-before: page;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .print .post {
+    max-width: none;
+  }
+  .print h2,
+  .print h3 {
+    break-after: avoid;
+  }
+  .print img,
+  .print table,
+  .print pre,
+  .print blockquote {
+    break-inside: avoid;
+  }
+  .print a {
+    color: inherit;
+  }
+}

@@ -16,7 +16,7 @@ export default async function MusingsPage({ searchParams }: { searchParams: Prom
   const { supabase } = await requireOwner();
   const [notes, images] = await Promise.all([
     // Naming the page columns makes a missing migration show up here as an error.
-    supabase.from("notes").select("id, parent_id, position, title, body, map, pinned, created_at, updated_at").limit(5000),
+    supabase.from("notes").select("id, parent_id, position, title, body, map, pinned, share_token, created_at, updated_at").limit(5000),
     supabase.from("images").select("*").order("created_at", { ascending: false }).limit(500),
   ]);
 
@@ -26,8 +26,9 @@ export default async function MusingsPage({ searchParams }: { searchParams: Prom
         <h1 className="s-title">Update Musings</h1>
         <p className="s-lede">
           The notebook needs a database update. In Supabase → SQL Editor, run{" "}
-          <code>supabase/migrations/0004_musings.sql</code> if you haven&apos;t, then{" "}
-          <code>supabase/migrations/0005_musings_pages.sql</code>. Reload this page after.
+          any of these you haven&apos;t run yet, in order: <code>0004_musings.sql</code>,{" "}
+          <code>0005_musings_pages.sql</code>, <code>0006_musings_share.sql</code> (all in{" "}
+          <code>supabase/migrations</code>). Reload this page after.
         </p>
       </main>
     );

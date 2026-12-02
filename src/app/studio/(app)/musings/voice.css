@@ -161,6 +161,55 @@
   border-color: var(--faint);
 }
 
+/* Share and export */
+.sh {
+  width: min(560px, 100vw - 32px);
+}
+.sh__body {
+  display: grid;
+  gap: 0;
+  padding: 4px 18px 18px;
+}
+.sh__section {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: var(--rule-faint);
+}
+.sh__label {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  color: var(--mute);
+}
+.sh__link {
+  display: flex;
+  gap: 8px;
+}
+.sh__url {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: var(--rule);
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 0.75rem;
+}
+.sh__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sh__note {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.sh__status {
+  min-height: 1.4em;
+  padding-top: 10px;
+  font-size: 0.75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mic__dot {
     animation: none;
